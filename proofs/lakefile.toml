@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+name = "up-wire-e2e-proofs"
+version = "0.1.0"
+defaultTargets = ["UpWireE2eCoreAllProofs"]
+
+[[require]]
+name = "aeneas"
+path = "../tc/aeneas/backends/lean"
+
+[[lean_lib]]
+name = "UPProtocol"
+
+[[lean_lib]]
+name = "UpWireE2e"
+globs = ["UpWireE2e.+"]
+
+[[lean_lib]]
+name = "UpWireE2eCore"
+globs = ["UpWireE2eCore.+"]
+
+[[lean_lib]]
+name = "UpWireE2eCoreAllProofs"

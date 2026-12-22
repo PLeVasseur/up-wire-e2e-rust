@@ -1,0 +1,630 @@
+{
+ "schema": "up-verify-harness-obligations-v1",
+ "spec_prefix": "UPProtocol.Spec",
+ "witness_module": "UpWireE2eCore.Witness",
+ "obligations": [
+  {
+   "rust": "checksum::Crc64Xz::clone",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_clone_anchored",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Safety.crcByte",
+   "witness": "UpWireE2eCore.Witness.crc64xz_clone_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::initial",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_initial_anchored",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.initial",
+   "spec": "UPProtocol.Wires.E2E.crc",
+   "witness": "UpWireE2eCore.Witness.crc64xz_initial_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::step_bit",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_step_bit_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.step_bit",
+   "spec": "UPProtocol.Wires.E2E.bitStep",
+   "witness": "UpWireE2eCore.Witness.crc64xz_step_bit_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::feed_byte",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_feed_byte_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.feed_byte",
+   "spec": "UPProtocol.Wires.E2E.feed",
+   "witness": "UpWireE2eCore.Witness.crc64xz_feed_byte_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::update",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_update_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.update",
+   "spec": "UPProtocol.Wires.E2E.feed",
+   "witness": "UpWireE2eCore.Witness.crc64xz_update_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::finalize",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_finalize_anchored",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.finalize",
+   "spec": "UPProtocol.Wires.E2E.crc",
+   "witness": "UpWireE2eCore.Witness.crc64xz_finalize_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::compute",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_compute_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.compute",
+   "spec": "UPProtocol.Wires.E2E.crc",
+   "witness": "UpWireE2eCore.Witness.crc64xz_compute_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::compute_pair",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_compute_pair_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.compute_pair",
+   "spec": "UPProtocol.Wires.E2E.crc",
+   "witness": "UpWireE2eCore.Witness.crc64xz_compute_pair_w"
+  },
+  {
+   "rust": "checksum::Crc64Xz::single_octet_fault",
+   "theorem": "UpWireE2eCore.Headline.crc64xz_single_octet_fault_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Xz.impl.single_octet_fault",
+   "spec": "UPProtocol.Safety.OctetFault",
+   "witness": "UpWireE2eCore.Witness.crc64xz_single_octet_fault_w"
+  },
+  {
+   "rust": "checksum::Crc64Block::clone",
+   "theorem": "UpWireE2eCore.Headline.crc64block_clone_anchored",
+   "function": "UpWireE2eCore.checksum.Crc64Block.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Safety.Block",
+   "witness": "UpWireE2eCore.Witness.crc64block_clone_w"
+  },
+  {
+   "rust": "checksum::Crc64Block::seal",
+   "theorem": "UpWireE2eCore.Headline.crc64block_seal_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Block.impl.seal",
+   "spec": "UPProtocol.Safety.sealBlock",
+   "witness": "UpWireE2eCore.Witness.crc64block_seal_w"
+  },
+  {
+   "rust": "checksum::Crc64Block::verify",
+   "theorem": "UpWireE2eCore.Headline.crc64block_verify_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Block.impl.verify",
+   "spec": "UPProtocol.Safety.crc",
+   "witness": "UpWireE2eCore.Witness.crc64block_verify_w"
+  },
+  {
+   "rust": "checksum::Crc64Block::covered",
+   "theorem": "UpWireE2eCore.Headline.crc64block_covered_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Block.impl.covered",
+   "spec": "UPProtocol.Safety.covered",
+   "witness": "UpWireE2eCore.Witness.crc64block_covered_w"
+  },
+  {
+   "rust": "checksum::Crc64Block::serialize",
+   "theorem": "UpWireE2eCore.Headline.crc64block_serialize_refines",
+   "function": "UpWireE2eCore.checksum.Crc64Block.impl.serialize",
+   "spec": "UPProtocol.Safety.serialize",
+   "witness": "UpWireE2eCore.Witness.crc64block_serialize_w"
+  },
+  {
+   "rust": "checksum::sha256",
+   "theorem": "UpWireE2eCore.Headline.sha256_refines",
+   "function": "UpWireE2eCore.checksum.sha256",
+   "spec": "UPProtocol.Wires.E2E.sha256",
+   "witness": "UpWireE2eCore.Witness.sha256_w"
+  },
+  {
+   "rust": "data_id::CanonicalEndpoint::clone",
+   "theorem": "UpWireE2eCore.Headline.canonical_endpoint_clone_anchored",
+   "function": "UpWireE2eCore.data_id.CanonicalEndpoint.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.Canonical",
+   "witness": "UpWireE2eCore.Witness.canonical_endpoint_clone_w"
+  },
+  {
+   "rust": "data_id::CanonicalEndpoint::encode_bytes",
+   "theorem": "UpWireE2eCore.Headline.canonical_endpoint_encode_bytes_refines",
+   "function": "UpWireE2eCore.data_id.CanonicalEndpoint.impl.encode_bytes",
+   "spec": "UPProtocol.Wires.E2E.uriBytes",
+   "witness": "UpWireE2eCore.Witness.canonical_endpoint_encode_bytes_w"
+  },
+  {
+   "rust": "data_id::EncodedEndpoint::clone",
+   "theorem": "UpWireE2eCore.Headline.encoded_endpoint_clone_anchored",
+   "function": "UpWireE2eCore.data_id.EncodedEndpoint.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.encoded_endpoint_clone_w"
+  },
+  {
+   "rust": "data_id::EncodedEndpoint::authority_len",
+   "theorem": "UpWireE2eCore.Headline.encoded_endpoint_authority_len_anchored",
+   "function": "UpWireE2eCore.data_id.EncodedEndpoint.impl.authority_len",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.encoded_endpoint_authority_len_w"
+  },
+  {
+   "rust": "data_id::EncodedEndpoint::authority_bytes",
+   "theorem": "UpWireE2eCore.Headline.encoded_endpoint_authority_bytes_anchored",
+   "function": "UpWireE2eCore.data_id.EncodedEndpoint.impl.authority_bytes",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.encoded_endpoint_authority_bytes_w"
+  },
+  {
+   "rust": "data_id::EncodedEndpoint::field_octets",
+   "theorem": "UpWireE2eCore.Headline.encoded_endpoint_field_octets_anchored",
+   "function": "UpWireE2eCore.data_id.EncodedEndpoint.impl.field_octets",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.encoded_endpoint_field_octets_w"
+  },
+  {
+   "rust": "data_id::DataId::clone",
+   "theorem": "UpWireE2eCore.Headline.data_id_clone_anchored",
+   "function": "UpWireE2eCore.data_id.DataId.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.classifyID",
+   "witness": "UpWireE2eCore.Witness.data_id_clone_w"
+  },
+  {
+   "rust": "data_id::DataId::new",
+   "theorem": "UpWireE2eCore.Headline.data_id_new_anchored",
+   "function": "UpWireE2eCore.data_id.DataId.impl.new",
+   "spec": "UPProtocol.Wires.E2E.classifyID",
+   "witness": "UpWireE2eCore.Witness.data_id_new_w"
+  },
+  {
+   "rust": "data_id::DataId::from_digest",
+   "theorem": "UpWireE2eCore.Headline.data_id_from_digest_refines",
+   "function": "UpWireE2eCore.data_id.DataId.impl.from_digest",
+   "spec": "UPProtocol.Wires.E2E.idPrefix",
+   "witness": "UpWireE2eCore.Witness.data_id_from_digest_w"
+  },
+  {
+   "rust": "data_id::DataId::to_big_endian",
+   "theorem": "UpWireE2eCore.Headline.data_id_to_big_endian_refines",
+   "function": "UpWireE2eCore.data_id.DataId.impl.to_big_endian",
+   "spec": "UPProtocol.Wires.writeBE",
+   "witness": "UpWireE2eCore.Witness.data_id_to_big_endian_w"
+  },
+  {
+   "rust": "data_id::DataId::derive_publish",
+   "theorem": "UpWireE2eCore.Headline.data_id_derive_publish_refines",
+   "function": "UpWireE2eCore.data_id.DataId.impl.derive_publish",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_derive_publish_w"
+  },
+  {
+   "rust": "data_id::DataId::derive_request",
+   "theorem": "UpWireE2eCore.Headline.data_id_derive_request_refines",
+   "function": "UpWireE2eCore.data_id.DataId.impl.derive_request",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_derive_request_w"
+  },
+  {
+   "rust": "data_id::DataId::derive_response",
+   "theorem": "UpWireE2eCore.Headline.data_id_derive_response_refines",
+   "function": "UpWireE2eCore.data_id.DataId.impl.derive_response",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_derive_response_w"
+  },
+  {
+   "rust": "data_id::DataId::derive_notification",
+   "theorem": "UpWireE2eCore.Headline.data_id_derive_notification_refines",
+   "function": "UpWireE2eCore.data_id.DataId.impl.derive_notification",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_derive_notification_w"
+  },
+  {
+   "rust": "data_id::DataId::derive_from_wire_tag",
+   "theorem": "UpWireE2eCore.Headline.data_id_derive_from_wire_tag_refines",
+   "function": "UpWireE2eCore.data_id.DataId.impl.derive_from_wire_tag",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_derive_from_wire_tag_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::clone",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_clone_anchored",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_clone_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::kind_tag",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_kind_tag_anchored",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.kind_tag",
+   "spec": "UPProtocol.UMessageType",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_kind_tag_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::sender",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_sender_anchored",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.sender",
+   "spec": "UPProtocol.Wires.E2E.derivationTag",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_sender_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::route_octets",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_route_octets_anchored",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.route_octets",
+   "spec": "UPProtocol.Wires.E2E.derivationTag",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_route_octets_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::sink",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_sink_anchored",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.sink",
+   "spec": "UPProtocol.Wires.E2E.derivationTag",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_sink_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::is_topic_resource",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_is_topic_resource_anchored",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.is_topic_resource",
+   "spec": "UPProtocol.Wires.E2E.resourceDomain",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_is_topic_resource_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::is_method_resource",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_is_method_resource_anchored",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.is_method_resource",
+   "spec": "UPProtocol.Wires.E2E.resourceDomain",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_is_method_resource_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::is_valid_wire_resource_domain",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_is_valid_wire_resource_domain_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.is_valid_wire_resource_domain",
+   "spec": "UPProtocol.Wires.E2E.resourceDomain",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_is_valid_wire_resource_domain_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::for_publish",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_for_publish_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.for_publish",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_for_publish_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::for_request",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_for_request_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.for_request",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_for_request_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::for_response",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_for_response_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.for_response",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_for_response_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::for_notification",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_for_notification_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.for_notification",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_for_notification_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::from_wire_tag",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_from_wire_tag_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.from_wire_tag",
+   "spec": "UPProtocol.Wires.E2E.canonicalTuple",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_from_wire_tag_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::materialize",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_materialize_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.materialize",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_materialize_w"
+  },
+  {
+   "rust": "data_id::DataIdTuple::derive_id",
+   "theorem": "UpWireE2eCore.Headline.data_id_tuple_derive_id_refines",
+   "function": "UpWireE2eCore.data_id.DataIdTuple.impl.derive_id",
+   "spec": "UPProtocol.Wires.E2E.sha256",
+   "witness": "UpWireE2eCore.Witness.data_id_tuple_derive_id_w"
+  },
+  {
+   "rust": "replay::ReplayRoute::clone",
+   "theorem": "UpWireE2eCore.Headline.replay_route_clone_anchored",
+   "function": "UpWireE2eCore.replay.ReplayRoute.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Replay.Route",
+   "witness": "UpWireE2eCore.Witness.replay_route_clone_w"
+  },
+  {
+   "rust": "replay::ReplayRefusal::clone",
+   "theorem": "UpWireE2eCore.Headline.replay_refusal_clone_anchored",
+   "function": "UpWireE2eCore.replay.ReplayRefusal.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Replay.Cause",
+   "witness": "UpWireE2eCore.Witness.replay_refusal_clone_w"
+  },
+  {
+   "rust": "replay::ReplayRefusal::wire_code",
+   "theorem": "UpWireE2eCore.Headline.replay_refusal_wire_code_refines",
+   "function": "UpWireE2eCore.replay.ReplayRefusal.impl.wire_code",
+   "spec": "UPProtocol.Wires.Replay.refusalKind",
+   "witness": "UpWireE2eCore.Witness.replay_refusal_wire_code_w"
+  },
+  {
+   "rust": "replay::SequenceStamp::clone",
+   "theorem": "UpWireE2eCore.Headline.sequence_stamp_clone_anchored",
+   "function": "UpWireE2eCore.replay.SequenceStamp.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.Stamp",
+   "witness": "UpWireE2eCore.Witness.sequence_stamp_clone_w"
+  },
+  {
+   "rust": "replay::SequenceStamp::new",
+   "theorem": "UpWireE2eCore.Headline.sequence_stamp_new_refines",
+   "function": "UpWireE2eCore.replay.SequenceStamp.impl.new",
+   "spec": "UPProtocol.Wires.E2E.Stamp",
+   "witness": "UpWireE2eCore.Witness.sequence_stamp_new_w"
+  },
+  {
+   "rust": "replay::SequenceStamp::is_wire_valid",
+   "theorem": "UpWireE2eCore.Headline.sequence_stamp_is_wire_valid_anchored",
+   "function": "UpWireE2eCore.replay.SequenceStamp.impl.is_wire_valid",
+   "spec": "UPProtocol.Wires.E2E.Stamp.counter",
+   "witness": "UpWireE2eCore.Witness.sequence_stamp_is_wire_valid_w"
+  },
+  {
+   "rust": "replay::SequenceStamp::from_parts",
+   "theorem": "UpWireE2eCore.Headline.sequence_stamp_from_parts_refines",
+   "function": "UpWireE2eCore.replay.SequenceStamp.impl.from_parts",
+   "spec": "UPProtocol.Wires.E2E.Stamp",
+   "witness": "UpWireE2eCore.Witness.sequence_stamp_from_parts_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::clone",
+   "theorem": "UpWireE2eCore.Headline.replay_window_clone_anchored",
+   "function": "UpWireE2eCore.replay.ReplayWindow.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Replay.Window",
+   "witness": "UpWireE2eCore.Witness.replay_window_clone_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::start",
+   "theorem": "UpWireE2eCore.Headline.replay_window_start_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.start",
+   "spec": "UPProtocol.Wires.Replay.start",
+   "witness": "UpWireE2eCore.Witness.replay_window_start_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::floor",
+   "theorem": "UpWireE2eCore.Headline.replay_window_floor_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.floor",
+   "spec": "UPProtocol.Wires.Replay.Window.floor",
+   "witness": "UpWireE2eCore.Witness.replay_window_floor_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::high",
+   "theorem": "UpWireE2eCore.Headline.replay_window_high_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.high",
+   "spec": "UPProtocol.Wires.Replay.Window.high",
+   "witness": "UpWireE2eCore.Witness.replay_window_high_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::seen_mask",
+   "theorem": "UpWireE2eCore.Headline.replay_window_seen_mask_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.seen_mask",
+   "spec": "UPProtocol.Wires.Replay.bit",
+   "witness": "UpWireE2eCore.Witness.replay_window_seen_mask_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::is_seen",
+   "theorem": "UpWireE2eCore.Headline.replay_window_is_seen_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.is_seen",
+   "spec": "UPProtocol.Wires.Replay.bit",
+   "witness": "UpWireE2eCore.Witness.replay_window_is_seen_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::evicted",
+   "theorem": "UpWireE2eCore.Headline.replay_window_evicted_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.evicted",
+   "spec": "UPProtocol.Wires.Replay.evicted",
+   "witness": "UpWireE2eCore.Witness.replay_window_evicted_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::judge",
+   "theorem": "UpWireE2eCore.Headline.replay_window_judge_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.judge",
+   "spec": "UPProtocol.Wires.Replay.judge",
+   "witness": "UpWireE2eCore.Witness.replay_window_judge_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::is_missing",
+   "theorem": "UpWireE2eCore.Headline.replay_window_is_missing_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.is_missing",
+   "spec": "UPProtocol.Wires.Replay.bit",
+   "witness": "UpWireE2eCore.Witness.replay_window_is_missing_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::pending_holes",
+   "theorem": "UpWireE2eCore.Headline.replay_window_pending_holes_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.pending_holes",
+   "spec": "UPProtocol.Wires.Replay.evicted",
+   "witness": "UpWireE2eCore.Witness.replay_window_pending_holes_w"
+  },
+  {
+   "rust": "replay::ReplayWindow::apply_history",
+   "theorem": "UpWireE2eCore.Headline.replay_window_apply_history_refines",
+   "function": "UpWireE2eCore.replay.ReplayWindow.impl.apply_history",
+   "spec": "UPProtocol.Wires.Replay.history",
+   "witness": "UpWireE2eCore.Witness.replay_window_apply_history_w"
+  },
+  {
+   "rust": "replay::ReplayDecision::clone",
+   "theorem": "UpWireE2eCore.Headline.replay_decision_clone_anchored",
+   "function": "UpWireE2eCore.replay.ReplayDecision.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Replay.Judgment",
+   "witness": "UpWireE2eCore.Witness.replay_decision_clone_w"
+  },
+  {
+   "rust": "profile1::FrameKind::clone",
+   "theorem": "UpWireE2eCore.Headline.frame_kind_clone_anchored",
+   "function": "UpWireE2eCore.profile1.FrameKind.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.Kind",
+   "witness": "UpWireE2eCore.Witness.frame_kind_clone_w"
+  },
+  {
+   "rust": "profile1::FrameKind::header_size",
+   "theorem": "UpWireE2eCore.Headline.frame_kind_header_size_refines",
+   "function": "UpWireE2eCore.profile1.FrameKind.impl.header_size",
+   "spec": "UPProtocol.Wires.E2E.headerSize",
+   "witness": "UpWireE2eCore.Witness.frame_kind_header_size_w"
+  },
+  {
+   "rust": "profile1::FrameKind::crc_offset",
+   "theorem": "UpWireE2eCore.Headline.frame_kind_crc_offset_refines",
+   "function": "UpWireE2eCore.profile1.FrameKind.impl.crc_offset",
+   "spec": "UPProtocol.Wires.E2E.headerSize",
+   "witness": "UpWireE2eCore.Witness.frame_kind_crc_offset_w"
+  },
+  {
+   "rust": "profile1::E2eError::clone",
+   "theorem": "UpWireE2eCore.Headline.e2e_error_clone_anchored",
+   "function": "UpWireE2eCore.profile1.E2eError.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.Fault",
+   "witness": "UpWireE2eCore.Witness.e2e_error_clone_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::clone",
+   "theorem": "UpWireE2eCore.Headline.protected_header_clone_anchored",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.protected_header_clone_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::frame_kind",
+   "theorem": "UpWireE2eCore.Headline.protected_header_frame_kind_anchored",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.impl.frame_kind",
+   "spec": "UPProtocol.Wires.E2E.headerSize",
+   "witness": "UpWireE2eCore.Witness.protected_header_frame_kind_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::byte_len",
+   "theorem": "UpWireE2eCore.Headline.protected_header_byte_len_refines",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.impl.byte_len",
+   "spec": "UPProtocol.Wires.E2E.headerSize",
+   "witness": "UpWireE2eCore.Witness.protected_header_byte_len_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::as_bytes",
+   "theorem": "UpWireE2eCore.Headline.protected_header_as_bytes_refines",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.impl.as_bytes",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireE2eCore.Witness.protected_header_as_bytes_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::data_id",
+   "theorem": "UpWireE2eCore.Headline.protected_header_data_id_refines",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.impl.data_id",
+   "spec": "UPProtocol.Wires.E2E.field",
+   "witness": "UpWireE2eCore.Witness.protected_header_data_id_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::declared_extent",
+   "theorem": "UpWireE2eCore.Headline.protected_header_declared_extent_refines",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.impl.declared_extent",
+   "spec": "UPProtocol.Wires.E2E.field",
+   "witness": "UpWireE2eCore.Witness.protected_header_declared_extent_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::stamp",
+   "theorem": "UpWireE2eCore.Headline.protected_header_stamp_refines",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.impl.stamp",
+   "spec": "UPProtocol.Wires.E2E.stamp",
+   "witness": "UpWireE2eCore.Witness.protected_header_stamp_w"
+  },
+  {
+   "rust": "profile1::ProtectedHeader::stored_crc",
+   "theorem": "UpWireE2eCore.Headline.protected_header_stored_crc_refines",
+   "function": "UpWireE2eCore.profile1.ProtectedHeader.impl.stored_crc",
+   "spec": "UPProtocol.Wires.E2E.stored",
+   "witness": "UpWireE2eCore.Witness.protected_header_stored_crc_w"
+  },
+  {
+   "rust": "profile1::ReplyExpectation::clone",
+   "theorem": "UpWireE2eCore.Headline.reply_expectation_clone_anchored",
+   "function": "UpWireE2eCore.profile1.ReplyExpectation.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.Call",
+   "witness": "UpWireE2eCore.Witness.reply_expectation_clone_w"
+  },
+  {
+   "rust": "profile1::ReplyDescriptor::clone",
+   "theorem": "UpWireE2eCore.Headline.reply_descriptor_clone_anchored",
+   "function": "UpWireE2eCore.profile1.ReplyDescriptor.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.Stamp",
+   "witness": "UpWireE2eCore.Witness.reply_descriptor_clone_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::stored_crc",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_stored_crc_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.stored_crc",
+   "spec": "UPProtocol.Wires.E2E.stored",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_stored_crc_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::extract_stamp",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_extract_stamp_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.extract_stamp",
+   "spec": "UPProtocol.Wires.E2E.stamp",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_extract_stamp_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::is_valid_response_tuple",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_is_valid_response_tuple_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.is_valid_response_tuple",
+   "spec": "UPProtocol.Wires.E2E.responseTuple",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_is_valid_response_tuple_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::check_response_fields",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_check_response_fields_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.check_response_fields",
+   "spec": "UPProtocol.Wires.E2E.checkResponseFields",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_check_response_fields_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::check_method_fields",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_check_method_fields_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.check_method_fields",
+   "spec": "UPProtocol.Wires.E2E.methodOK",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_check_method_fields_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::check_integrity",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_check_integrity_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.check_integrity",
+   "spec": "UPProtocol.Wires.E2E.integrity",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_check_integrity_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::classify_id",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_classify_id_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.classify_id",
+   "spec": "UPProtocol.Wires.E2E.classifyID",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_classify_id_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::verify_serialized",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_verify_serialized_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.verify_serialized",
+   "spec": "UPProtocol.Wires.E2E.verifySerialized",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_verify_serialized_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::echoes_request",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_echoes_request_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.echoes_request",
+   "spec": "UPProtocol.Wires.E2E.echoes",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_echoes_request_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::protect_origin",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_protect_origin_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.protect_origin",
+   "spec": "UPProtocol.Wires.E2E.originHeader",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_protect_origin_w"
+  },
+  {
+   "rust": "profile1::E2eProfile1::protect_reply",
+   "theorem": "UpWireE2eCore.Headline.e2e_profile1_protect_reply_refines",
+   "function": "UpWireE2eCore.profile1.E2eProfile1.impl.protect_reply",
+   "spec": "UPProtocol.Wires.E2E.replyHeader",
+   "witness": "UpWireE2eCore.Witness.e2e_profile1_protect_reply_w"
+  }
+ ]
+}

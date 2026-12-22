@@ -1,0 +1,5 @@
+--- a/src/profile1.rs
++++ b/src/profile1.rs
+@@ -283 +283 @@
+-            1 if !(1 <= status_code && status_code <= 16) => Err(E2eError::InvalidStatusCode),
++            1 if !(1 <= status_code && status_code < 16) => Err(E2eError::InvalidStatusCode),

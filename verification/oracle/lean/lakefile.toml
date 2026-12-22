@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+name = "up-wire-e2e-oracle"
+defaultTargets = ["oracle"]
+
+# The pinned spec modules, staged from proofs/ by the oracle manifest (`lean_stage`).
+[[lean_lib]]
+name = "UPProtocol"
+
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"
