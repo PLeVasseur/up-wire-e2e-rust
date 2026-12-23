@@ -21,6 +21,46 @@ set_option maxRecDepth 2048
 
 namespace UpWireE2eCore
 
+/-- [up_core::status::UCode]
+    Source: '/cargo/vendor/up-core/src/status.rs', lines 36:0-36:14
+    Name pattern: [up_core::status::UCode]
+    Visibility: public -/
+@[discriminant isize, rust_type "up_core::status::UCode"]
+inductive up_core.status.UCode where
+| Ok : up_core.status.UCode
+| Cancelled : up_core.status.UCode
+| Unknown : up_core.status.UCode
+| InvalidArgument : up_core.status.UCode
+| DeadlineExceeded : up_core.status.UCode
+| NotFound : up_core.status.UCode
+| AlreadyExists : up_core.status.UCode
+| PermissionDenied : up_core.status.UCode
+| ResourceExhausted : up_core.status.UCode
+| FailedPrecondition : up_core.status.UCode
+| Aborted : up_core.status.UCode
+| OutOfRange : up_core.status.UCode
+| Unimplemented : up_core.status.UCode
+| Internal : up_core.status.UCode
+| Unavailable : up_core.status.UCode
+| DataLoss : up_core.status.UCode
+| Unauthenticated : up_core.status.UCode
+
+/-- [up_core::status::UStatusCode]
+    Source: '/cargo/vendor/up-core/src/status.rs', lines 208:0-208:22
+    Name pattern: [up_core::status::UStatusCode]
+    Visibility: public -/
+@[rust_type "up_core::status::UStatusCode"]
+structure up_core.status.UStatusCode where
+  raw : Std.I32
+
+/-- [up_core::status::RefusalCode]
+    Source: '/cargo/vendor/up-core/src/status.rs', lines 326:0-326:22
+    Name pattern: [up_core::status::RefusalCode]
+    Visibility: public -/
+@[rust_type "up_core::status::RefusalCode"]
+structure up_core.status.RefusalCode where
+  refused_code : up_core.status.UCode
+
 /-- [up_wire_e2e::checksum::Crc64Xz]
     Source: 'crates/up-wire-e2e/src/checksum.rs', lines 191:0-193:1
     Visibility: public -/
@@ -28,7 +68,7 @@ structure checksum.Crc64Xz where
   register : Std.U64
 
 /-- [up_wire_e2e::checksum::Crc64Block]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 302:0-309:1
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 300:0-307:1
     Visibility: public -/
 structure checksum.Crc64Block where
   header : Slice Std.U8
@@ -36,7 +76,7 @@ structure checksum.Crc64Block where
   payload : Slice Std.U8
 
 /-- [up_wire_e2e::data_id::TupleKind]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 26:0-35:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 28:0-37:1 -/
 @[discriminant isize]
 inductive data_id.TupleKind where
 | Publish : data_id.TupleKind
@@ -45,17 +85,43 @@ inductive data_id.TupleKind where
 | Notification : data_id.TupleKind
 
 /-- [up_wire_e2e::data_id::CanonicalEndpoint]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 68:0-79:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 71:0-82:1
     Visibility: public -/
 structure data_id.CanonicalEndpoint where
   authority : Slice Std.U8
-  type_id : Std.U64
-  instance_id : Std.U64
-  major_version : Std.U64
-  resource_id : Std.U64
+  type_id : Std.U16
+  instance_id : Std.U16
+  major_version : Std.U8
+  resource_id : Std.U16
+
+/-- [up_wire_e2e::data_id::EndpointError]
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 88:0-101:1
+    Visibility: public -/
+@[discriminant isize]
+inductive data_id.EndpointError where
+| AuthorityTooLong : data_id.EndpointError
+| AuthorityNotAscii : data_id.EndpointError
+| ReservedType : data_id.EndpointError
+| ReservedInstance : data_id.EndpointError
+| ReservedMajorVersion : data_id.EndpointError
+| ReservedResource : data_id.EndpointError
+
+/-- [up_wire_e2e::data_id::DataIdError]
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 107:0-124:1
+    Visibility: public -/
+@[discriminant isize]
+inductive data_id.DataIdError where
+| UnknownKind : data_id.DataIdError
+| MissingSink : data_id.DataIdError
+| UnexpectedSink : data_id.DataIdError
+| SourceResource : data_id.DataIdError
+| RouteResource : data_id.DataIdError
+| SinkResource : data_id.DataIdError
+| Source : data_id.EndpointError → data_id.DataIdError
+| Sink : data_id.EndpointError → data_id.DataIdError
 
 /-- [up_wire_e2e::data_id::EncodedEndpoint]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 89:0-93:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 134:0-138:1
     Visibility: public -/
 structure data_id.EncodedEndpoint where
   authority_octet_len : Std.U8
@@ -63,13 +129,13 @@ structure data_id.EncodedEndpoint where
   encoded_fields : Array Std.U8 7#usize
 
 /-- [up_wire_e2e::data_id::DataId]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 159:0-162:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 214:0-217:1
     Visibility: public -/
 structure data_id.DataId where
   raw : Std.U32
 
 /-- [up_wire_e2e::data_id::DataIdTuple]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 274:0-279:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 396:0-401:1
     Visibility: public -/
 structure data_id.DataIdTuple where
   kind_wire_tag : Std.U8
@@ -77,8 +143,23 @@ structure data_id.DataIdTuple where
   route_wire_octets : Array Std.U8 2#usize
   sink_endpoint : Option data_id.EncodedEndpoint
 
+/-- [up_wire_e2e::data_id::DataIdTupleBytes]
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 370:0-374:1
+    Visibility: public -/
+structure data_id.DataIdTupleBytes where
+  octets : Array Std.U8 292#usize
+  active_len : Std.Usize
+
+/-- [up_wire_e2e::data_id::RouteResources]
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 342:0-349:1
+    Visibility: public -/
+structure data_id.RouteResources where
+  source : Std.U16
+  route : Std.U16
+  sink : Option Std.U16
+
 /-- [up_wire_e2e::profile1::FrameKind]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 24:0-31:1
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 28:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive profile1.FrameKind where
@@ -86,8 +167,16 @@ inductive profile1.FrameKind where
 | Request : profile1.FrameKind
 | Response : profile1.FrameKind
 
+/-- [up_wire_e2e::profile1::OriginKind]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 64:0-69:1
+    Visibility: public -/
+@[discriminant isize]
+inductive profile1.OriginKind where
+| Topic : profile1.OriginKind
+| Request : profile1.OriginKind
+
 /-- [up_wire_e2e::profile1::E2eError]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 59:0-80:1
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 86:0-107:1
     Visibility: public -/
 @[discriminant isize]
 inductive profile1.E2eError where
@@ -103,46 +192,111 @@ inductive profile1.E2eError where
 | InvalidRefusalCode : profile1.E2eError
 
 /-- [up_wire_e2e::profile1::ProtectedHeader]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 90:0-93:1
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 117:0-120:1
     Visibility: public -/
 structure profile1.ProtectedHeader where
   raw_octets : Array Std.U8 48#usize
   header_kind : profile1.FrameKind
 
-/-- [up_wire_e2e::replay::SequenceStamp]
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 81:0-86:1
+/-- [up_wire_e2e::stamp::Incarnation]
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 88:0-90:1
     Visibility: public -/
-structure replay.SequenceStamp where
-  counter : Std.U64
-  incarnation : Std.U128
+structure stamp.Incarnation where
+  raw : Std.U128
 
-/-- [up_wire_e2e::profile1::ReplyExpectation]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 153:0-160:1
+/-- [up_wire_e2e::stamp::SequenceCounter]
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 18:0-20:1
     Visibility: public -/
-structure profile1.ReplyExpectation where
-  client_id : data_id.DataId
-  sent_stamp : replay.SequenceStamp
-  outer_commstatus : Std.I32
+structure stamp.SequenceCounter where
+  raw : Std.U64
 
-/-- [up_wire_e2e::profile1::ReplyDescriptor]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 167:0-180:1
+/-- [up_wire_e2e::stamp::SequenceStamp]
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 134:0-139:1
     Visibility: public -/
-structure profile1.ReplyDescriptor where
-  server_id : data_id.DataId
+structure stamp.SequenceStamp where
+  counter : stamp.SequenceCounter
+  incarnation : stamp.Incarnation
+
+/-- [up_wire_e2e::profile1::VerifiedPayload]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 198:0-201:1
+    Visibility: public -/
+structure profile1.VerifiedPayload where
+  frame_octets : Slice Std.U8
+  header_kind : profile1.FrameKind
+
+/-- [up_wire_e2e::response::ResponseFields]
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 124:0-131:1
+    Visibility: public -/
+structure response.ResponseFields where
+  result : Std.U8
+  status : Std.U16
+  refusal : Std.U8
+
+/-- [up_wire_e2e::response::RefusalKind]
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 19:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive response.RefusalKind where
+| Stale : response.RefusalKind
+| Duplicate : response.RefusalKind
+| OutOfWindow : response.RefusalKind
+| BelowFloor : response.RefusalKind
+| Contended : response.RefusalKind
+| Retired : response.RefusalKind
+| Older : response.RefusalKind
+
+/-- [up_wire_e2e::response::ReplyOutcome]
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 79:0-88:1
+    Visibility: public -/
+@[discriminant isize]
+inductive response.ReplyOutcome where
+| Value : response.ReplyOutcome
+| Failed : up_core.status.RefusalCode → response.ReplyOutcome
+| FinalRefusal : response.RefusalKind → response.ReplyOutcome
+| AdvisoryRefusal : response.RefusalKind → response.ReplyOutcome
+
+/-- [up_wire_e2e::response::EchoError]
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 226:0-235:1
+    Visibility: public -/
+@[discriminant isize]
+inductive response.EchoError where
+| NotAResponse : response.EchoError
+| ClientMismatch : response.EchoError
+| StampMismatch : response.EchoError
+| StatusMismatch : response.EchoError
+
+/-- [up_wire_e2e::response::ReplyExpectation]
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 198:0-205:1
+    Visibility: public -/
+structure response.ReplyExpectation where
   client_id : data_id.DataId
-  sent_stamp : replay.SequenceStamp
-  result_code : Std.U8
-  status_code : Std.U16
-  refusal_code : Std.U8
+  sent_stamp : stamp.SequenceStamp
+  outer_commstatus : up_core.status.UStatusCode
+
+/-- [up_wire_e2e::profile1::CoveredFrame]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 282:0-287:1
+    Visibility: public -/
+structure profile1.CoveredFrame where
+  frame : Slice Std.U8
+  payload : Slice Std.U8
 
 /-- [up_wire_e2e::profile1::E2eProfile1]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 186:0-186:23
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 293:0-293:23
     Visibility: public -/
 @[reducible]
 def profile1.E2eProfile1 := Unit
 
+/-- [up_wire_e2e::response::ReplyDescriptor]
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 211:0-220:1
+    Visibility: public -/
+structure response.ReplyDescriptor where
+  server_id : data_id.DataId
+  client_id : data_id.DataId
+  sent_stamp : stamp.SequenceStamp
+  outcome : response.ReplyOutcome
+
 /-- [up_wire_e2e::replay::ReplayRoute]
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 23:0-28:1
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 20:0-25:1
     Visibility: public -/
 @[discriminant isize]
 inductive replay.ReplayRoute where
@@ -150,7 +304,7 @@ inductive replay.ReplayRoute where
 | Request : replay.ReplayRoute
 
 /-- [up_wire_e2e::replay::ReplayRefusal]
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 37:0-54:1
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 44:0-61:1
     Visibility: public -/
 @[discriminant isize]
 inductive replay.ReplayRefusal where
@@ -163,21 +317,50 @@ inductive replay.ReplayRefusal where
 | Older : replay.ReplayRefusal
 | Contended : replay.ReplayRefusal
 
+/-- [up_wire_e2e::replay::ReplayDelivery]
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 84:0-89:1
+    Visibility: public -/
+structure replay.ReplayDelivery where
+  lost : Std.U64
+  gap : Bool
+
+/-- [up_wire_e2e::replay::SlotExpectation]
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 95:0-104:1
+    Visibility: public -/
+structure replay.SlotExpectation where
+  route : replay.ReplayRoute
+  incarnation : stamp.Incarnation
+  source_id : data_id.DataId
+  declared : Slice data_id.DataId
+
+/-- [up_wire_e2e::replay::AdmittedFrame]
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 112:0-115:1
+    Visibility: public -/
+structure replay.AdmittedFrame where
+  verified_frame : profile1.VerifiedPayload
+  window_delivery : replay.ReplayDelivery
+
+/-- [up_wire_e2e::replay::AdmitError]
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 140:0-148:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replay.AdmitError where
+| Frame : profile1.E2eError → replay.AdmitError
+| OtherIncarnation : stamp.Incarnation → replay.AdmitError
+| Replay : replay.ReplayRefusal → replay.AdmitError
+
 /-- [up_wire_e2e::replay::ReplayWindow]
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 141:0-145:1
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 176:0-180:1
     Visibility: public -/
 structure replay.ReplayWindow where
   epoch_floor : Std.U64
   high_water : Std.U64
   arrival_mask : Std.U64
 
-/-- [up_wire_e2e::replay::ReplayDecision]
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 151:0-160:1
+/-- [up_wire_e2e::stamp::StartMillis]
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 58:0-60:1
     Visibility: public -/
-structure replay.ReplayDecision where
-  window : replay.ReplayWindow
-  refusal : Option replay.ReplayRefusal
-  lost : Std.U64
-  gap : Bool
+structure stamp.StartMillis where
+  raw : Std.U64
 
 end UpWireE2eCore

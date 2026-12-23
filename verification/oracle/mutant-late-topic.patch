@@ -1,0 +1,9 @@
+--- a/src/replay.rs
++++ b/src/replay.rs
+@@ -321,3 +321,5 @@
+         }
+-        self.mark(counter);
++        if matches!(route, ReplayRoute::Request) {
++            self.mark(counter);
++        }
+         match route {

@@ -1,0 +1,7 @@
+--- a/src/response.rs
++++ b/src/response.rs
+@@ -183,3 +183,3 @@
+         match RefusalKind::from_wire_code(self.refusal) {
+-            Some(kind) if self.result == 2 => Ok(ReplyOutcome::FinalRefusal(kind)),
++            Some(kind) if self.result == 3 => Ok(ReplyOutcome::FinalRefusal(kind)),
+             Some(kind) => Ok(ReplyOutcome::AdvisoryRefusal(kind)),

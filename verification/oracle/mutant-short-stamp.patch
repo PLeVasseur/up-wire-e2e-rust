@@ -1,0 +1,5 @@
+--- a/src/profile1.rs
++++ b/src/profile1.rs
+@@ -22 +22 @@
+-const STAMP_END: usize = 24;
++const STAMP_END: usize = 14;

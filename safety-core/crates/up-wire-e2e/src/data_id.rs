@@ -16,13 +16,15 @@ pub const DERIVATION_TAG: [u8; 16] = [
 /// Maximum encoded byte length of a canonical derivation tuple (`16 + 1 + 136 + 2 + 1 + 136`).
 pub const MAX_TUPLE_OCTETS: usize = 292;
 
+/// Longest canonical authority, in octets.
+const MAX_AUTHORITY_OCTETS: usize = 128;
+
 /// Crate-internal message classification participating in Profile 1 Data-ID derivation.
 ///
-/// Kept `pub(crate)` so this zero-dependency slice never redefines `up_core::attributes::UMessageType`
-/// in its public API; `E01` will additively wire `DataIdTuple::build` / `DataId::derive` over
-/// `UMessageType`.
+/// Kept `pub(crate)` so the public API never redefines `up_core`'s message type, which the pinned
+/// `up-core` does not provide yet.
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub(crate) enum TupleKind {
     /// Publish topic message (`tag = 1`).
     Publish,
@@ -37,7 +39,7 @@ pub(crate) enum TupleKind {
 impl TupleKind {
     /// Wire tag byte encoded after the derivation separator.
     #[must_use]
-    pub(crate) fn wire_tag(self) -> u8 {
+    pub(crate) const fn wire_tag(self) -> u8 {
         match self {
             TupleKind::Publish => 1,
             TupleKind::Request => 2,
@@ -48,7 +50,7 @@ impl TupleKind {
 
     /// Decode a wire classification tag (`1..=4`) fail-closed into an internal kind.
     #[must_use]
-    pub(crate) fn from_wire_tag(tag: u8) -> Option<Self> {
+    pub(crate) const fn from_wire_tag(tag: u8) -> Option<Self> {
         match tag {
             1 => Some(TupleKind::Publish),
             2 => Some(TupleKind::Request),
@@ -59,23 +61,66 @@ impl TupleKind {
     }
 }
 
-/// Unvalidated canonical, locality-completed endpoint address fields (`E2E.Canonical`).
+/// Canonical, locality-completed endpoint address fields (`E2E.Canonical`).
 ///
-/// Field range and ASCII authority invariants are checked by [`Self::encode_bytes`].
+/// The field widths match the wire. The reserved values and the authority text
+/// are checked by [`Self::encode_bytes`] and by every Data-ID constructor.
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
 pub struct CanonicalEndpoint<'a> {
     /// Canonical ASCII authority octets (at most 128 bytes).
     pub authority: &'a [u8],
-    /// Entity type identifier (`< 0xffff`).
-    pub type_id: u64,
-    /// Concrete instance identifier (`1..0xffff`).
-    pub instance_id: u64,
-    /// Entity major version (`< 0xff`).
-    pub major_version: u64,
-    /// Resource identifier (`< 0xffff`).
-    pub resource_id: u64,
+    /// Entity type identifier (`0xffff` is reserved).
+    pub type_id: u16,
+    /// Concrete instance identifier (`0` and `0xffff` are reserved).
+    pub instance_id: u16,
+    /// Entity major version (`0xff` is reserved).
+    pub major_version: u8,
+    /// Resource identifier (`0xffff` is reserved).
+    pub resource_id: u16,
+}
+
+/// Why an endpoint has no canonical encoding.
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub enum EndpointError {
+    /// The authority is longer than 128 octets.
+    AuthorityTooLong,
+    /// The authority contains a non-ASCII octet.
+    AuthorityNotAscii,
+    /// The type identifier is the reserved `0xffff`.
+    ReservedType,
+    /// The instance identifier is the reserved `0` or `0xffff`.
+    ReservedInstance,
+    /// The major version is the reserved `0xff`.
+    ReservedMajorVersion,
+    /// The resource identifier is the reserved `0xffff`.
+    ReservedResource,
+}
+
+/// Why a Data-ID or its derivation tuple was refused.
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub enum DataIdError {
+    /// The message-kind tag is not in `1..=4`.
+    UnknownKind,
+    /// Requests and notifications need a fixed sink.
+    MissingSink,
+    /// Publish messages and responses have no fixed sink.
+    UnexpectedSink,
+    /// The source resource is outside the range of this message kind.
+    SourceResource,
+    /// The route resource is outside the range of this message kind.
+    RouteResource,
+    /// The sink resource is outside the range of this message kind.
+    SinkResource,
+    /// The source endpoint has no canonical encoding.
+    Source(EndpointError),
+    /// The sink endpoint has no canonical encoding.
+    Sink(EndpointError),
 }
 
 /// Binary encoding of a validated canonical endpoint (`E2E.uriBytes`).
@@ -85,7 +130,7 @@ pub struct CanonicalEndpoint<'a> {
 /// in-range big-endian identifier fields.
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
 pub struct EncodedEndpoint<'a> {
     authority_octet_len: u8,
     authority_slice: &'a [u8],
@@ -96,21 +141,21 @@ impl<'a> EncodedEndpoint<'a> {
     /// Validated authority octet length (`<= 128`).
     #[must_use]
     #[inline]
-    pub fn authority_len(&self) -> u8 {
+    pub const fn authority_len(&self) -> u8 {
         self.authority_octet_len
     }
 
     /// Validated ASCII authority octets (`len() <= 128`).
     #[must_use]
     #[inline]
-    pub fn authority_bytes(&self) -> &'a [u8] {
+    pub const fn authority_bytes(&self) -> &'a [u8] {
         self.authority_slice
     }
 
     /// Big-endian `(type_id, instance_id, major_version, resource_id)` octets.
     #[must_use]
     #[inline]
-    pub fn field_octets(&self) -> [u8; 7] {
+    pub const fn field_octets(&self) -> [u8; 7] {
         self.encoded_fields
     }
 }
@@ -127,35 +172,45 @@ fn is_all_ascii(bytes: &[u8]) -> bool {
 }
 
 impl<'a> CanonicalEndpoint<'a> {
-    /// Validate range bounds and encode into canonical binary form (`E2E.uriBytes`).
-    #[must_use]
-    pub fn encode_bytes(self) -> Option<EncodedEndpoint<'a>> {
-        if self.authority.len() <= 128
-            && is_all_ascii(self.authority)
-            && self.type_id < 0xffff
-            && 1 <= self.instance_id
-            && self.instance_id < 0xffff
-            && self.major_version < 0xff
-            && self.resource_id < 0xffff
-        {
-            let [t0, t1] = encode_u16_big_endian(self.type_id as u16);
-            let [i0, i1] = encode_u16_big_endian(self.instance_id as u16);
-            let [r0, r1] = encode_u16_big_endian(self.resource_id as u16);
-            Some(EncodedEndpoint {
-                authority_octet_len: self.authority.len() as u8,
-                authority_slice: self.authority,
-                encoded_fields: [t0, t1, i0, i1, self.major_version as u8, r0, r1],
-            })
-        } else {
-            None
+    /// Validates every field and encodes the endpoint (`E2E.uriBytes`).
+    ///
+    /// # Errors
+    ///
+    /// The first [`EndpointError`] in field order.
+    pub fn encode_bytes(self) -> Result<EncodedEndpoint<'a>, EndpointError> {
+        if self.authority.len() > MAX_AUTHORITY_OCTETS {
+            return Err(EndpointError::AuthorityTooLong);
         }
+        if !is_all_ascii(self.authority) {
+            return Err(EndpointError::AuthorityNotAscii);
+        }
+        if self.type_id == 0xffff {
+            return Err(EndpointError::ReservedType);
+        }
+        if self.instance_id == 0 || self.instance_id == 0xffff {
+            return Err(EndpointError::ReservedInstance);
+        }
+        if self.major_version == 0xff {
+            return Err(EndpointError::ReservedMajorVersion);
+        }
+        if self.resource_id == 0xffff {
+            return Err(EndpointError::ReservedResource);
+        }
+        let [t0, t1] = encode_u16_big_endian(self.type_id);
+        let [i0, i1] = encode_u16_big_endian(self.instance_id);
+        let [r0, r1] = encode_u16_big_endian(self.resource_id);
+        Ok(EncodedEndpoint {
+            authority_octet_len: self.authority.len() as u8,
+            authority_slice: self.authority,
+            encoded_fields: [t0, t1, i0, i1, self.major_version, r0, r1],
+        })
     }
 }
 
 /// 32-bit E2E Profile 1 numerical Data-ID (`E2E.idPrefix` / `E2E.deriveID`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord))]
 pub struct DataId {
     /// Raw 32-bit numerical identifier.
     pub raw: u32,
@@ -163,13 +218,11 @@ pub struct DataId {
 
 impl DataId {
     /// Wrap a raw 32-bit numerical Data-ID.
-    #[must_use = "use the constructed DataId"]
-    pub fn new(raw: u32) -> Self {
+    pub const fn new(raw: u32) -> Self {
         Self { raw }
     }
 
     /// Extract the big-endian first four octets of a 32-byte SHA-256 digest (`E2E.idPrefix`).
-    #[must_use = "use the derived DataId prefix"]
     pub fn from_digest(digest: &[u8; 32]) -> Self {
         Self {
             raw: read_big_endian_field(digest, 0, 4) as u32,
@@ -179,16 +232,18 @@ impl DataId {
     /// Encode this Data-ID in network (big-endian) byte order.
     #[must_use]
     #[inline]
-    pub fn to_big_endian(self) -> [u8; 4] {
+    pub const fn to_big_endian(self) -> [u8; 4] {
         encode_u32_big_endian(self.raw)
     }
 
     /// Derive the numerical Data-ID for a Publish topic message (`tag = 1`, no fixed sink).
     ///
-    /// # Examples
+    /// # Errors
+    ///
+    /// The [`DataIdError`] of [`DataIdTuple::for_publish`].
     ///
     /// ```
-    /// use up_wire_e2e::data_id::{CanonicalEndpoint, DataId, DataIdTuple};
+    /// use up_wire_e2e::{CanonicalEndpoint, DataId, DataIdError, DataIdTuple};
     ///
     /// let source = CanonicalEndpoint {
     ///     authority: b"veh.example",
@@ -197,67 +252,134 @@ impl DataId {
     ///     major_version: 2,
     ///     resource_id: 0x8001,
     /// };
-    /// let id = DataId::derive_publish(source, 0x8001);
-    /// let tuple = DataIdTuple::for_publish(source, 0x8001);
-    /// assert!(matches!((id, tuple), (Some(a), Some(t)) if a.raw == t.derive_id().raw));
-    /// // A method resource is not a topic: fail closed.
-    /// assert!(DataId::derive_publish(source, 0x0001).is_none());
+    /// let id = DataId::derive_publish(source, 0x8001)?;
+    /// assert_eq!(id, DataIdTuple::for_publish(source, 0x8001)?.derive_id());
+    /// // A method resource is not a topic.
+    /// let refused = DataId::derive_publish(source, 0x0001);
+    /// assert_eq!(refused, Err(DataIdError::RouteResource));
+    /// # Ok::<(), DataIdError>(())
     /// ```
-    #[must_use]
-    pub fn derive_publish(source: CanonicalEndpoint<'_>, route_resource: u64) -> Option<Self> {
+    pub fn derive_publish(
+        source: CanonicalEndpoint<'_>,
+        route_resource: u16,
+    ) -> Result<Self, DataIdError> {
         match DataIdTuple::for_publish(source, route_resource) {
-            Some(tuple) => Some(tuple.derive_id()),
-            None => None,
+            Ok(tuple) => Ok(tuple.derive_id()),
+            Err(error) => Err(error),
         }
     }
 
     /// Derive the numerical Data-ID for an RPC Request message (`tag = 2`, fixed method sink).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// The [`DataIdError`] of [`DataIdTuple::for_request`].
     pub fn derive_request(
         source: CanonicalEndpoint<'_>,
-        route_resource: u64,
+        route_resource: u16,
         sink: CanonicalEndpoint<'_>,
-    ) -> Option<Self> {
+    ) -> Result<Self, DataIdError> {
         match DataIdTuple::for_request(source, route_resource, sink) {
-            Some(tuple) => Some(tuple.derive_id()),
-            None => None,
+            Ok(tuple) => Ok(tuple.derive_id()),
+            Err(error) => Err(error),
         }
     }
 
     /// Derive the numerical Data-ID for an RPC Response message (`tag = 3`, no fixed sink).
-    #[must_use]
-    pub fn derive_response(source: CanonicalEndpoint<'_>, route_resource: u64) -> Option<Self> {
+    ///
+    /// # Errors
+    ///
+    /// The [`DataIdError`] of [`DataIdTuple::for_response`].
+    pub fn derive_response(
+        source: CanonicalEndpoint<'_>,
+        route_resource: u16,
+    ) -> Result<Self, DataIdError> {
         match DataIdTuple::for_response(source, route_resource) {
-            Some(tuple) => Some(tuple.derive_id()),
-            None => None,
+            Ok(tuple) => Ok(tuple.derive_id()),
+            Err(error) => Err(error),
         }
     }
 
     /// Derive the numerical Data-ID for a Notification message (`tag = 4`, fixed resource-0 sink).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// The [`DataIdError`] of [`DataIdTuple::for_notification`].
     pub fn derive_notification(
         source: CanonicalEndpoint<'_>,
-        route_resource: u64,
+        route_resource: u16,
         sink: CanonicalEndpoint<'_>,
-    ) -> Option<Self> {
+    ) -> Result<Self, DataIdError> {
         match DataIdTuple::for_notification(source, route_resource, sink) {
-            Some(tuple) => Some(tuple.derive_id()),
-            None => None,
+            Ok(tuple) => Ok(tuple.derive_id()),
+            Err(error) => Err(error),
         }
     }
 
-    /// Derive the numerical Data-ID from an explicit wire message-kind tag (`1..=4`), rejecting
-    /// unrecognized tags or mismatched sink presence fail-closed (`E2E.deriveID`).
-    #[must_use]
+    /// Derive the numerical Data-ID from an explicit message-kind tag (`E2E.deriveID`).
+    ///
+    /// # Errors
+    ///
+    /// The [`DataIdError`] of [`DataIdTuple::from_wire_tag`].
     pub fn derive_from_wire_tag(
         kind_tag: u8,
         source: CanonicalEndpoint<'_>,
-        route_resource: u64,
+        route_resource: u16,
         sink: Option<CanonicalEndpoint<'_>>,
-    ) -> Option<Self> {
+    ) -> Result<Self, DataIdError> {
         match DataIdTuple::from_wire_tag(kind_tag, source, route_resource, sink) {
-            Some(tuple) => Some(tuple.derive_id()),
-            None => None,
+            Ok(tuple) => Ok(tuple.derive_id()),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Resource numbers whose combination decides which message kinds are legal
+/// (`E2E.resourceDomain`).
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub struct RouteResources {
+    /// Resource of the source endpoint.
+    pub source: u16,
+    /// Resource that names the route.
+    pub route: u16,
+    /// Resource of the fixed sink, if the message kind has one.
+    pub sink: Option<u16>,
+}
+
+/// Canonical derivation bytes of one [`DataIdTuple`].
+///
+/// Neither `Copy` nor `Clone`: it owns a 292-octet buffer.
+///
+/// ```compile_fail,E0599
+/// fn duplicate(value: up_wire_e2e::DataIdTupleBytes) {
+///     let _ = value.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0382
+/// fn twice(value: up_wire_e2e::DataIdTupleBytes) {
+///     let moved = value;
+///     let _again = value;
+///     let _ = moved;
+/// }
+/// ```
+#[must_use]
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
+pub struct DataIdTupleBytes {
+    // Octets past `active_len` stay zero, so derived equality compares contents.
+    octets: [u8; MAX_TUPLE_OCTETS],
+    active_len: usize,
+}
+
+impl DataIdTupleBytes {
+    /// The canonical derivation bytes, without padding.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        match self.octets.get(..self.active_len) {
+            Some(bytes) => bytes,
+            None => &[],
         }
     }
 }
@@ -270,7 +392,7 @@ impl DataId {
 /// byte length `<= MAX_TUPLE_OCTETS` (`292`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub struct DataIdTuple<'a> {
     kind_wire_tag: u8,
     source_endpoint: EncodedEndpoint<'a>,
@@ -299,210 +421,254 @@ fn write_encoded_endpoint(dest: &mut [u8], offset: usize, endpoint: EncodedEndpo
     after_auth.saturating_add(7)
 }
 
+/// Topic source and route resources, checked in that order.
+const fn check_topic_route(resources: RouteResources) -> Result<(), DataIdError> {
+    if !DataIdTuple::is_topic_resource(resources.source) {
+        return Err(DataIdError::SourceResource);
+    }
+    if !DataIdTuple::is_topic_resource(resources.route) {
+        return Err(DataIdError::RouteResource);
+    }
+    Ok(())
+}
+
+/// Message-kind resource domain and sink presence (`E2E.resourceDomain`).
+///
+/// Sink presence is checked first, then at most two kinds per branch: no `match`
+/// compares the kind against four constants, so no target gets a jump table.
+const fn check_kind_resources(
+    kind: TupleKind,
+    resources: RouteResources,
+) -> Result<(), DataIdError> {
+    match resources.sink {
+        None => match kind {
+            TupleKind::Publish => check_topic_route(resources),
+            TupleKind::Response => {
+                if !DataIdTuple::is_method_resource(resources.source) {
+                    return Err(DataIdError::SourceResource);
+                }
+                if !DataIdTuple::is_method_resource(resources.route) {
+                    return Err(DataIdError::RouteResource);
+                }
+                Ok(())
+            }
+            _ => Err(DataIdError::MissingSink),
+        },
+        Some(sink) => match kind {
+            TupleKind::Notification => match check_topic_route(resources) {
+                Ok(()) if sink == 0 => Ok(()),
+                Ok(()) => Err(DataIdError::SinkResource),
+                Err(error) => Err(error),
+            },
+            TupleKind::Request => {
+                if resources.source != 0 {
+                    return Err(DataIdError::SourceResource);
+                }
+                if !DataIdTuple::is_method_resource(resources.route) {
+                    return Err(DataIdError::RouteResource);
+                }
+                if !DataIdTuple::is_method_resource(sink) {
+                    return Err(DataIdError::SinkResource);
+                }
+                Ok(())
+            }
+            _ => Err(DataIdError::UnexpectedSink),
+        },
+    }
+}
+
 impl<'a> DataIdTuple<'a> {
     /// Message classification wire byte (`1..=4`).
     #[must_use]
     #[inline]
-    pub fn kind_tag(&self) -> u8 {
+    pub const fn kind_tag(&self) -> u8 {
         self.kind_wire_tag
     }
 
     /// Validated encoded source endpoint.
-    #[must_use = "use the validated sender endpoint"]
     #[inline]
-    pub fn sender(&self) -> EncodedEndpoint<'a> {
+    pub const fn sender(&self) -> EncodedEndpoint<'a> {
         self.source_endpoint
     }
 
     /// Big-endian 16-bit route resource number.
     #[must_use]
     #[inline]
-    pub fn route_octets(&self) -> [u8; 2] {
+    pub const fn route_octets(&self) -> [u8; 2] {
         self.route_wire_octets
     }
 
     /// Optional validated encoded fixed sink endpoint.
     #[must_use]
     #[inline]
-    pub fn sink(&self) -> Option<EncodedEndpoint<'a>> {
+    pub const fn sink(&self) -> Option<EncodedEndpoint<'a>> {
         self.sink_endpoint
     }
 
     /// True iff `resource` is in the concrete topic range `[0x8000, 0xffff)`.
     #[must_use]
-    pub fn is_topic_resource(resource: u64) -> bool {
+    pub const fn is_topic_resource(resource: u16) -> bool {
         0x8000 <= resource && resource < 0xffff
     }
 
     /// True iff `resource` is in the concrete method range `[1, 0x7fff]`.
     #[must_use]
-    pub fn is_method_resource(resource: u64) -> bool {
+    pub const fn is_method_resource(resource: u16) -> bool {
         1 <= resource && resource <= 0x7fff
     }
 
-    #[must_use]
-    pub(crate) fn is_valid_resource_domain_inner(
-        kind: TupleKind,
-        source_resource: u64,
-        route_resource: u64,
-        sink_resource: Option<u64>,
-    ) -> bool {
-        // Sink presence first, then at most two kinds per branch: no `match` compares the kind
-        // against four constants, so no target gets a jump table.
-        match sink_resource {
-            None => match kind {
-                TupleKind::Publish => {
-                    Self::is_topic_resource(source_resource)
-                        && Self::is_topic_resource(route_resource)
-                }
-                TupleKind::Response => {
-                    Self::is_method_resource(source_resource)
-                        && Self::is_method_resource(route_resource)
-                }
-                _ => false,
-            },
-            Some(dest_res) => match kind {
-                TupleKind::Notification => {
-                    Self::is_topic_resource(source_resource)
-                        && Self::is_topic_resource(route_resource)
-                        && dest_res == 0
-                }
-                TupleKind::Request => {
-                    source_resource == 0
-                        && Self::is_method_resource(route_resource)
-                        && Self::is_method_resource(dest_res)
-                }
-                _ => false,
-            },
-        }
-    }
-
-    /// Check message-kind resource domain and fixed-sink presence rules for an explicit wire tag
-    /// (`1..=4`), rejecting unrecognized tags fail-closed (`E2E.resourceDomain`).
+    /// Checks sink presence and resource ranges for an explicit message-kind tag
+    /// (`E2E.resourceDomain`).
     ///
-    /// # Examples
+    /// # Errors
+    ///
+    /// [`DataIdError::UnknownKind`], then [`DataIdError::MissingSink`] or
+    /// [`DataIdError::UnexpectedSink`], then [`DataIdError::SourceResource`],
+    /// [`DataIdError::RouteResource`] or [`DataIdError::SinkResource`].
     ///
     /// ```
-    /// use up_wire_e2e::DataIdTuple;
+    /// use up_wire_e2e::{DataIdError, DataIdTuple, RouteResources};
     ///
     /// // Publish (tag 1): topic source and route, no sink.
-    /// assert!(DataIdTuple::is_valid_wire_resource_domain(1, 0x8001, 0x8001, None));
-    /// assert!(!DataIdTuple::is_valid_wire_resource_domain(1, 0x8001, 0x8001, Some(0)));
+    /// let publish = RouteResources { source: 0x8001, route: 0x8001, sink: None };
+    /// assert_eq!(DataIdTuple::check_wire_resources(1, publish), Ok(()));
+    /// assert_eq!(DataIdTuple::check_wire_resources(4, publish), Err(DataIdError::MissingSink));
     /// // Request (tag 2): source resource 0, method route and sink.
-    /// assert!(DataIdTuple::is_valid_wire_resource_domain(2, 0, 0x0007, Some(0x0007)));
-    /// // Unknown wire tags are refused.
-    /// assert!(!DataIdTuple::is_valid_wire_resource_domain(5, 0x8001, 0x8001, None));
+    /// let request = RouteResources { source: 0, route: 7, sink: Some(7) };
+    /// assert_eq!(DataIdTuple::check_wire_resources(2, request), Ok(()));
+    /// assert_eq!(DataIdTuple::check_wire_resources(5, request), Err(DataIdError::UnknownKind));
     /// ```
-    #[must_use]
-    pub fn is_valid_wire_resource_domain(
+    pub const fn check_wire_resources(
         kind_tag: u8,
-        source_resource: u64,
-        route_resource: u64,
-        sink_resource: Option<u64>,
-    ) -> bool {
+        resources: RouteResources,
+    ) -> Result<(), DataIdError> {
         match TupleKind::from_wire_tag(kind_tag) {
-            Some(kind) => Self::is_valid_resource_domain_inner(
-                kind,
-                source_resource,
-                route_resource,
-                sink_resource,
-            ),
-            None => false,
+            Some(kind) => check_kind_resources(kind, resources),
+            None => Err(DataIdError::UnknownKind),
         }
     }
 
-    #[must_use]
     pub(crate) fn build_inner(
         kind: TupleKind,
         source: CanonicalEndpoint<'a>,
-        route_resource: u64,
+        route_resource: u16,
         sink: Option<CanonicalEndpoint<'a>>,
-    ) -> Option<Self> {
-        let sink_resource = match sink {
-            Some(dest) => Some(dest.resource_id),
-            None => None,
+    ) -> Result<Self, DataIdError> {
+        let resources = RouteResources {
+            source: source.resource_id,
+            route: route_resource,
+            sink: match sink {
+                Some(dest) => Some(dest.resource_id),
+                None => None,
+            },
         };
-        if !Self::is_valid_resource_domain_inner(
-            kind,
-            source.resource_id,
-            route_resource,
-            sink_resource,
-        ) {
-            return None;
+        match check_kind_resources(kind, resources) {
+            Ok(()) => {}
+            Err(error) => return Err(error),
         }
-        let Some(source_endpoint) = source.encode_bytes() else {
-            return None;
+        let source_endpoint = match source.encode_bytes() {
+            Ok(encoded) => encoded,
+            Err(error) => return Err(DataIdError::Source(error)),
         };
         let sink_endpoint = match sink {
             None => None,
             Some(dest) => match dest.encode_bytes() {
-                Some(encoded) => Some(encoded),
-                None => return None,
+                Ok(encoded) => Some(encoded),
+                Err(error) => return Err(DataIdError::Sink(error)),
             },
         };
-        Some(Self {
+        Ok(Self {
             kind_wire_tag: kind.wire_tag(),
             source_endpoint,
-            route_wire_octets: encode_u16_big_endian(route_resource as u16),
+            route_wire_octets: encode_u16_big_endian(route_resource),
             sink_endpoint,
         })
     }
 
-    /// Validate domain constraints and construct a Publish topic derivation tuple (`tag = 1`).
-    #[must_use]
-    pub fn for_publish(source: CanonicalEndpoint<'a>, route_resource: u64) -> Option<Self> {
+    /// Builds the derivation tuple of a Publish topic message (`tag = 1`).
+    ///
+    /// # Errors
+    ///
+    /// [`DataIdError::SourceResource`], [`DataIdError::RouteResource`] or
+    /// [`DataIdError::Source`].
+    pub fn for_publish(
+        source: CanonicalEndpoint<'a>,
+        route_resource: u16,
+    ) -> Result<Self, DataIdError> {
         Self::build_inner(TupleKind::Publish, source, route_resource, None)
     }
 
-    /// Validate domain constraints and construct an RPC Request derivation tuple (`tag = 2`).
-    #[must_use]
+    /// Builds the derivation tuple of an RPC Request message (`tag = 2`).
+    ///
+    /// # Errors
+    ///
+    /// [`DataIdError::SourceResource`], [`DataIdError::RouteResource`],
+    /// [`DataIdError::SinkResource`], [`DataIdError::Source`] or
+    /// [`DataIdError::Sink`].
     pub fn for_request(
         source: CanonicalEndpoint<'a>,
-        route_resource: u64,
+        route_resource: u16,
         sink: CanonicalEndpoint<'a>,
-    ) -> Option<Self> {
+    ) -> Result<Self, DataIdError> {
         Self::build_inner(TupleKind::Request, source, route_resource, Some(sink))
     }
 
-    /// Validate domain constraints and construct an RPC Response derivation tuple (`tag = 3`).
-    #[must_use]
-    pub fn for_response(source: CanonicalEndpoint<'a>, route_resource: u64) -> Option<Self> {
+    /// Builds the derivation tuple of an RPC Response message (`tag = 3`).
+    ///
+    /// # Errors
+    ///
+    /// [`DataIdError::SourceResource`], [`DataIdError::RouteResource`] or
+    /// [`DataIdError::Source`].
+    pub fn for_response(
+        source: CanonicalEndpoint<'a>,
+        route_resource: u16,
+    ) -> Result<Self, DataIdError> {
         Self::build_inner(TupleKind::Response, source, route_resource, None)
     }
 
-    /// Validate domain constraints and construct a Notification derivation tuple (`tag = 4`).
-    #[must_use]
+    /// Builds the derivation tuple of a Notification message (`tag = 4`).
+    ///
+    /// # Errors
+    ///
+    /// [`DataIdError::SourceResource`], [`DataIdError::RouteResource`],
+    /// [`DataIdError::SinkResource`], [`DataIdError::Source`] or
+    /// [`DataIdError::Sink`].
     pub fn for_notification(
         source: CanonicalEndpoint<'a>,
-        route_resource: u64,
+        route_resource: u16,
         sink: CanonicalEndpoint<'a>,
-    ) -> Option<Self> {
+    ) -> Result<Self, DataIdError> {
         Self::build_inner(TupleKind::Notification, source, route_resource, Some(sink))
     }
 
-    /// Validate domain constraints and build a canonical derivation tuple from an explicit wire
-    /// message-kind tag (`1..=4`), rejecting unrecognized tags fail-closed (`E2E.canonicalTuple`).
-    #[must_use]
+    /// Builds a derivation tuple from an explicit message-kind tag (`E2E.canonicalTuple`).
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::check_wire_resources`], then [`DataIdError::Source`]
+    /// or [`DataIdError::Sink`].
     pub fn from_wire_tag(
         kind_tag: u8,
         source: CanonicalEndpoint<'a>,
-        route_resource: u64,
+        route_resource: u16,
         sink: Option<CanonicalEndpoint<'a>>,
-    ) -> Option<Self> {
+    ) -> Result<Self, DataIdError> {
         match TupleKind::from_wire_tag(kind_tag) {
             Some(kind) => Self::build_inner(kind, source, route_resource, sink),
-            None => None,
+            None => Err(DataIdError::UnknownKind),
         }
     }
 
-    /// Materialize the canonical derivation byte sequence in a fixed 292-byte buffer.
-    #[must_use]
+    /// Writes out the canonical derivation byte sequence.
     #[inline(always)]
-    pub fn materialize(self) -> ([u8; MAX_TUPLE_OCTETS], usize) {
-        // Built inside the returned tuple, so returning it is a copy of equal size that LLVM
+    pub fn materialize(self) -> DataIdTupleBytes {
+        // Built inside the returned value, so returning it is a copy of equal size that LLVM
         // elides once inlined: no memcpy of the 292-byte buffer is linked.
-        let mut out = ([0u8; MAX_TUPLE_OCTETS], 0usize);
-        out.1 = self.write_tuple(&mut out.0);
+        let mut out = DataIdTupleBytes {
+            octets: [0u8; MAX_TUPLE_OCTETS],
+            active_len: 0,
+        };
+        out.active_len = self.write_tuple(&mut out.octets);
         out
     }
 
@@ -526,14 +692,111 @@ impl<'a> DataIdTuple<'a> {
         }
     }
 
-    /// Compute the 32-bit `DataId` by hashing the materialized canonical tuple with SHA-256.
-    #[must_use = "use the derived DataId"]
+    /// Hashes the canonical derivation bytes into the numerical Data-ID.
     pub fn derive_id(self) -> DataId {
         let tuple = self.materialize();
-        let slice: &[u8] = &tuple.0;
-        match slice.get(..tuple.1) {
-            Some(octets) => DataId::from_digest(&sha256(octets)),
-            None => DataId::new(0),
+        DataId::from_digest(&sha256(tuple.as_bytes()))
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Debug for CanonicalEndpoint<'_> {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CanonicalEndpoint")
+            .field(
+                "authority",
+                &format_args!("\"{}\"", self.authority.escape_ascii()),
+            )
+            .field("type_id", &self.type_id)
+            .field("instance_id", &self.instance_id)
+            .field("major_version", &self.major_version)
+            .field("resource_id", &self.resource_id)
+            .finish()
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Debug for EncodedEndpoint<'_> {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("EncodedEndpoint")
+            .field(
+                "authority",
+                &format_args!("\"{}\"", self.authority_slice.escape_ascii()),
+            )
+            .field("fields", &self.encoded_fields)
+            .finish()
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Debug for DataIdTupleBytes {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("DataIdTupleBytes")
+            .field("len", &self.active_len)
+            .finish()
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for DataId {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // Built first, then padded: `{:#010x}` would ignore the caller's width.
+        let mut text = *b"0x00000000";
+        let octets = self.to_big_endian();
+        let digits = octets.iter().flat_map(|octet| [octet >> 4, octet & 0xf]);
+        for (slot, digit) in text.iter_mut().skip(2).zip(digits) {
+            *slot = if digit < 10 { b'0' } else { b'a' - 10 }.wrapping_add(digit);
+        }
+        f.pad(core::str::from_utf8(&text).unwrap_or_default())
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for EndpointError {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(match self {
+            Self::AuthorityTooLong => "authority is longer than 128 octets",
+            Self::AuthorityNotAscii => "authority contains a non-ASCII octet",
+            Self::ReservedType => "type identifier 0xffff is reserved",
+            Self::ReservedInstance => "instance identifiers 0 and 0xffff are reserved",
+            Self::ReservedMajorVersion => "major version 0xff is reserved",
+            Self::ReservedResource => "resource identifier 0xffff is reserved",
+        })
+    }
+}
+
+#[cfg(not(charon))]
+impl core::error::Error for EndpointError {}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for DataIdError {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(match self {
+            Self::UnknownKind => "message-kind tag is not in 1..=4",
+            Self::MissingSink => "this message kind needs a fixed sink",
+            Self::UnexpectedSink => "this message kind has no fixed sink",
+            Self::SourceResource => "source resource is out of range for this message kind",
+            Self::RouteResource => "route resource is out of range for this message kind",
+            Self::SinkResource => "sink resource is out of range for this message kind",
+            Self::Source(_) => "source endpoint has no canonical encoding",
+            Self::Sink(_) => "sink endpoint has no canonical encoding",
+        })
+    }
+}
+
+#[cfg(not(charon))]
+impl core::error::Error for DataIdError {
+    #[inline]
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Source(error) | Self::Sink(error) => Some(error),
+            _ => None,
         }
     }
 }

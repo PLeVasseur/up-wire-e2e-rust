@@ -1,25 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 64-position receiver replay window, sequence stamps, and refusal taxonomy.
+//! 64-position receiver replay window and its refusals.
 //!
 //! Corresponds to `UPProtocol.Spec.Wires.Window` (`Route`, `Cause`, `refusalKind`,
-//! `Window`, `start`, `bit`, `slide`, `mark`, `evicted`, `judge`, `history`) and
-//! `UPProtocol.Spec.Wires.Profile` (`E2E.Stamp`).
+//! `Window`, `start`, `bit`, `slide`, `mark`, `evicted`, `judge`, `history`).
 
 use crate::checksum::U64_ALL_ONES;
+use crate::data_id::DataId;
+use crate::profile1::{E2eError, E2eProfile1, FrameKind, VerifiedPayload};
+use crate::response::RefusalKind;
+use crate::stamp::{Incarnation, SequenceCounter};
 
 /// Number of sequence positions tracked by the 64-bit replay bitmap.
 pub const WINDOW_WIDTH: u64 = 64;
 
-/// Exclusive upper bound for 48-bit wire sequence counters (`2^48`).
-pub const COUNTER_BOUND: u64 = 0x0001_0000_0000_0000;
-
-/// Exclusive upper bound for 80-bit wire incarnations (`2^80`).
-pub const INCARNATION_BOUND: u128 = 0x0001_0000_0000_0000_0000_0000;
-
 /// Route discipline governing unseen in-window late frames (`Wires.Replay.Route`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub enum ReplayRoute {
     /// Publish or notification route: late unseen counters are marked and refused.
     Topic,
@@ -27,13 +24,23 @@ pub enum ReplayRoute {
     Request,
 }
 
-/// Local window and slot replay refusal taxonomy (`Wires.Replay.Cause`).
+impl ReplayRoute {
+    /// Header layout used on this route (`Route.kind`).
+    pub const fn frame_kind(self) -> FrameKind {
+        match self {
+            ReplayRoute::Topic => FrameKind::Topic,
+            ReplayRoute::Request => FrameKind::Request,
+        }
+    }
+}
+
+/// Why the replay window or sender slot refused a counter (`Wires.Replay.Cause`).
 ///
-/// Covers the eight window/slot refusal causes; pre-window admission (`undeclaredSource`)
-/// and early Profile 1 header faults (`early`) are reported separately by Profile 1 verification.
+/// [`ReplayWindow::judge`] returns the first four causes. The others belong to
+/// the sender slot that owns the window.
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub enum ReplayRefusal {
     /// Counter strictly below the epoch join floor.
     BelowFloor,
@@ -54,200 +61,191 @@ pub enum ReplayRefusal {
 }
 
 impl ReplayRefusal {
-    /// Protected RPC refusal-kind byte at offset 32 (`Wires.Replay.refusalKind`).
+    /// The kind to answer an RPC request with (`Wires.Replay.refusalKind`).
+    /// `None` for [`ReplayRefusal::LateTopic`], which never gets an answer.
     #[must_use]
-    pub fn wire_code(self) -> Option<u8> {
+    pub const fn refusal_kind(self) -> Option<RefusalKind> {
         match self {
-            ReplayRefusal::Stale => Some(1),
-            ReplayRefusal::Duplicate => Some(2),
-            ReplayRefusal::OutOfWindow => Some(3),
-            ReplayRefusal::BelowFloor => Some(4),
-            ReplayRefusal::Contended => Some(5),
-            ReplayRefusal::Retired => Some(6),
-            ReplayRefusal::Older => Some(7),
+            ReplayRefusal::Stale => Some(RefusalKind::Stale),
+            ReplayRefusal::Duplicate => Some(RefusalKind::Duplicate),
+            ReplayRefusal::OutOfWindow => Some(RefusalKind::OutOfWindow),
+            ReplayRefusal::BelowFloor => Some(RefusalKind::BelowFloor),
+            ReplayRefusal::Contended => Some(RefusalKind::Contended),
+            ReplayRefusal::Retired => Some(RefusalKind::Retired),
+            ReplayRefusal::Older => Some(RefusalKind::Older),
             ReplayRefusal::LateTopic => None,
         }
     }
 }
 
-/// Unvalidated wire sequence counter and incarnation carrier (`Wires.E2E.Stamp`).
-///
-/// Wire width bounds (`counter < 2^48`, `incarnation < 2^80`) are not enforced by
-/// [`Self::new`]; they are checked by [`Self::is_wire_valid`], [`Self::from_parts`],
-/// and [`crate::profile1::E2eProfile1::protect_reply`].
-#[must_use]
+/// Loss accounting of one delivered counter. Callers may ignore it.
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
-pub struct SequenceStamp {
-    /// Six-octet wire sequence counter (unchecked on direct construction).
-    pub counter: u64,
-    /// Ten-octet big-endian `(start_millis || entropy)` incarnation (unchecked on direct construction).
-    pub incarnation: u128,
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub struct ReplayDelivery {
+    /// Missing counters that this delivery pushed out of the window.
+    pub lost: u64,
+    /// True iff this delivery skipped at least one counter.
+    pub gap: bool,
 }
 
-impl SequenceStamp {
-    /// Construct an unvalidated sequence stamp from raw counter and incarnation values.
-    #[must_use = "use the constructed sequence stamp"]
-    #[inline]
-    pub fn new(counter: u64, incarnation: u128) -> Self {
-        Self {
-            counter,
-            incarnation,
-        }
+/// What one sender slot expects of the next frame. See [`ReplayWindow::admit`].
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub struct SlotExpectation<'d> {
+    /// Route the frame arrived on.
+    pub route: ReplayRoute,
+    /// Sender incarnation whose counters the window tracks.
+    pub incarnation: Incarnation,
+    /// Data-ID derived from the admitted source.
+    pub source_id: DataId,
+    /// Every Data-ID declared for this route.
+    pub declared: &'d [DataId],
+}
+
+/// A frame that passed verification and the replay window.
+///
+/// Only [`ReplayWindow::admit`] builds one.
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub struct AdmittedFrame<'a> {
+    verified_frame: VerifiedPayload<'a>,
+    window_delivery: ReplayDelivery,
+}
+
+impl<'a> AdmittedFrame<'a> {
+    /// The verified frame.
+    pub const fn verified(&self) -> VerifiedPayload<'a> {
+        self.verified_frame
     }
 
-    /// True iff both counter (`< 2^48`) and incarnation (`< 2^80`) fit on the wire.
+    /// The payload, borrowed from the received frame.
     #[must_use]
-    pub fn is_wire_valid(&self) -> bool {
-        self.counter < COUNTER_BOUND && self.incarnation < INCARNATION_BOUND
+    pub fn payload(&self) -> &'a [u8] {
+        self.verified_frame.payload()
     }
 
-    /// Pack a checked 48-bit counter, 48-bit start timestamp, and 32-bit entropy into a stamp.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use up_wire_e2e::SequenceStamp;
-    ///
-    /// let stamp = SequenceStamp::from_parts(7, 99, 0x1234_5678);
-    /// assert!(matches!(stamp, Some(s) if s.counter == 7 && s.incarnation == (99 << 32) | 0x1234_5678));
-    /// // Counters and start times are 48-bit on the wire.
-    /// assert!(SequenceStamp::from_parts(1 << 48, 0, 0).is_none());
-    /// assert!(SequenceStamp::from_parts(0, 1 << 48, 0).is_none());
-    /// ```
+    /// Loss accounting for this delivery.
     #[must_use]
-    pub fn from_parts(counter: u64, start_millis: u64, entropy: u32) -> Option<Self> {
-        if counter < COUNTER_BOUND && start_millis < COUNTER_BOUND {
-            let incarnation = ((start_millis as u128) << 32) | (entropy as u128);
-            Some(Self {
-                counter,
-                incarnation,
-            })
-        } else {
-            None
-        }
+    pub const fn delivery(&self) -> ReplayDelivery {
+        self.window_delivery
     }
+}
+
+/// Why [`ReplayWindow::admit`] did not deliver a frame.
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub enum AdmitError {
+    /// The frame failed verification. The window is unchanged.
+    Frame(E2eError),
+    /// The frame is intact but comes from another incarnation of the sender.
+    /// The window is unchanged, and the slot decides whether to change epoch.
+    OtherIncarnation(Incarnation),
+    /// The window refused the counter.
+    Replay(ReplayRefusal),
 }
 
 /// 64-position sliding receiver replay window (`Wires.Replay.Window`).
 ///
-/// Bit `i` (`0 <= i < 64`) of [`Self::seen_mask`] represents the arrival of counter
-/// `self.high() - i`. Internal state is encapsulated so `floor() <= high()`, below-floor
-/// sentinel bits, and high-water monotonicity are preserved across all public transitions
-/// (`start`, `judge`, `apply_history`).
+/// Bit `i` (`0 <= i < 64`) of [`Self::seen_mask`] records the arrival of counter
+/// `high() - i`. `floor() <= high()` always holds, and neither mark ever moves
+/// back.
+///
+/// A copy could deliver one counter twice, so a window is neither `Copy` nor
+/// `Clone`:
+///
+/// ```compile_fail,E0599
+/// use up_wire_e2e::{E2eError, ReplayWindow, SequenceCounter};
+///
+/// let window = ReplayWindow::start(SequenceCounter::new(10)?);
+/// let duplicate = window.clone();
+/// # Ok::<(), E2eError>(())
+/// ```
+///
+/// ```compile_fail,E0382
+/// fn twice(value: up_wire_e2e::ReplayWindow) {
+///     let moved = value;
+///     let _again = value;
+///     let _ = moved;
+/// }
+/// ```
 #[must_use]
-#[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub struct ReplayWindow {
     epoch_floor: u64,
     high_water: u64,
     arrival_mask: u64,
 }
 
-/// Outcome of judging one counter against a [`ReplayWindow`] (`Wires.Replay.Judgment`).
-#[must_use]
-#[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
-pub struct ReplayDecision {
-    /// Updated replay window after the check.
-    pub window: ReplayWindow,
-    /// Local refusal cause, or `None` on delivery.
-    pub refusal: Option<ReplayRefusal>,
-    /// Newly evicted missing counter count.
-    pub lost: u64,
-    /// True iff this advance opened a gap of at least one missing counter.
-    pub gap: bool,
-}
-
-fn refuse(window: ReplayWindow, cause: ReplayRefusal) -> ReplayDecision {
-    ReplayDecision {
-        window,
-        refusal: Some(cause),
-        lost: 0,
-        gap: false,
-    }
-}
-
 impl ReplayWindow {
-    /// Initialize a window on first delivery at `counter` (`Wires.Replay.start`).
-    #[must_use = "retain the initialized replay window"]
-    pub fn start(counter: u64) -> Self {
+    /// Starts a window at the first delivered counter (`Wires.Replay.start`).
+    pub const fn start(counter: SequenceCounter) -> Self {
         Self {
-            epoch_floor: counter,
-            high_water: counter,
+            epoch_floor: counter.raw,
+            high_water: counter.raw,
             arrival_mask: U64_ALL_ONES,
         }
     }
 
-    /// Counter at epoch join or adoption.
-    #[must_use]
-    pub fn floor(&self) -> u64 {
-        self.epoch_floor
+    /// Counter at which this epoch was joined.
+    pub const fn floor(&self) -> SequenceCounter {
+        SequenceCounter {
+            raw: self.epoch_floor,
+        }
     }
 
     /// Highest delivered counter in this epoch.
-    #[must_use]
-    pub fn high(&self) -> u64 {
-        self.high_water
+    pub const fn high(&self) -> SequenceCounter {
+        SequenceCounter {
+            raw: self.high_water,
+        }
     }
 
     /// 64-bit arrival mask with below-floor sentinel bits set.
     #[must_use]
-    pub fn seen_mask(&self) -> u64 {
+    pub const fn seen_mask(&self) -> u64 {
         self.arrival_mask
     }
 
     /// Read bit `offset` of the 64-position mask; offsets `>= 64` read false (`Wires.Replay.bit`).
     #[must_use]
-    pub fn is_seen(&self, offset: u64) -> bool {
+    pub const fn is_seen(&self, offset: u64) -> bool {
         offset < WINDOW_WIDTH && (self.arrival_mask.wrapping_shr(offset as u32) & 1) == 1
     }
 
     /// Advance the high-water mark to `counter` (`Wires.Replay.slide`).
     ///
-    /// No-op unless `counter > self.high_water`, preserving high-water monotonicity.
-    #[must_use = "retain the slid replay window"]
-    pub(crate) fn slide(self, counter: u64) -> Self {
-        if counter <= self.high_water {
-            return self;
-        }
-        let distance = counter.saturating_sub(self.high_water);
-        let arrival_mask = if distance >= WINDOW_WIDTH {
-            1
-        } else {
-            self.arrival_mask.wrapping_shl(distance as u32) | 1
-        };
-        Self {
-            epoch_floor: self.epoch_floor,
-            high_water: counter,
-            arrival_mask,
+    /// No-op unless `counter > self.high_water`, so the mark never moves back.
+    pub(crate) const fn slide(&mut self, counter: u64) {
+        if counter > self.high_water {
+            let distance = counter.saturating_sub(self.high_water);
+            self.arrival_mask = if distance >= WINDOW_WIDTH {
+                1
+            } else {
+                self.arrival_mask.wrapping_shl(distance as u32) | 1
+            };
+            self.high_water = counter;
         }
     }
 
     /// Mark an in-window counter without moving `high` (`Wires.Replay.mark`).
     ///
-    /// No-op unless `self.epoch_floor <= counter && counter <= self.high_water` and
-    /// `self.high_water - counter < WINDOW_WIDTH`.
-    #[must_use = "retain the updated replay window"]
-    pub(crate) fn mark(self, counter: u64) -> Self {
-        if counter < self.epoch_floor || counter > self.high_water {
-            return self;
-        }
-        let offset = self.high_water.saturating_sub(counter);
-        if offset >= WINDOW_WIDTH {
-            return self;
-        }
-        Self {
-            epoch_floor: self.epoch_floor,
-            high_water: self.high_water,
-            arrival_mask: self.arrival_mask | 1u64.wrapping_shl(offset as u32),
+    /// No-op unless `floor <= counter <= high` and `high - counter < WINDOW_WIDTH`.
+    pub(crate) const fn mark(&mut self, counter: u64) {
+        if self.epoch_floor <= counter && counter <= self.high_water {
+            let offset = self.high_water.saturating_sub(counter);
+            if offset < WINDOW_WIDTH {
+                self.arrival_mask |= 1u64.wrapping_shl(offset as u32);
+            }
         }
     }
 
     /// Count eligible clear bits (`floor + i <= high`) evicted by a shift of `distance`
     /// (`Wires.Replay.evicted`).
     #[must_use]
-    pub fn evicted(&self, distance: u64) -> u64 {
+    pub const fn evicted(&self, distance: u64) -> u64 {
         if self.epoch_floor > self.high_water {
             return 0;
         }
@@ -266,81 +264,184 @@ impl ReplayWindow {
         count
     }
 
-    /// Judge `counter` in RW1 precedence order: above high, below floor, out of window,
-    /// duplicate, then unseen late hole (`Wires.Replay.judge`).
+    /// Judges one counter and records it (`Wires.Replay.judge`).
     ///
-    /// # Examples
+    /// Use [`Self::admit`] for a received frame. This method trusts the counter
+    /// it is given.
+    ///
+    /// # Errors
+    ///
+    /// [`ReplayRefusal::BelowFloor`], [`ReplayRefusal::OutOfWindow`] or
+    /// [`ReplayRefusal::Duplicate`], and the window is unchanged.
+    ///
+    /// [`ReplayRefusal::LateTopic`] marks this one counter as seen, as the
+    /// specification requires, so a repeat is a duplicate. No refusal moves
+    /// [`Self::floor`] or [`Self::high`].
     ///
     /// ```
-    /// use up_wire_e2e::{ReplayRefusal, ReplayRoute, ReplayWindow};
+    /// use up_wire_e2e::{E2eError, ReplayRefusal, ReplayRoute, ReplayWindow, SequenceCounter};
     ///
-    /// let window = ReplayWindow::start(10);
-    /// let next = window.judge(ReplayRoute::Topic, 11);
-    /// assert!(next.refusal.is_none());
-    /// assert_eq!(next.window.high(), 11);
-    /// // The same counter again is a duplicate.
-    /// let again = next.window.judge(ReplayRoute::Topic, 11);
-    /// assert!(matches!(again.refusal, Some(ReplayRefusal::Duplicate)));
-    /// // Below the join floor.
-    /// let old = next.window.judge(ReplayRoute::Topic, 9);
-    /// assert!(matches!(old.refusal, Some(ReplayRefusal::BelowFloor)));
+    /// let counter = |raw| SequenceCounter::new(raw);
+    /// let mut window = ReplayWindow::start(counter(10)?);
+    /// assert!(window.judge(ReplayRoute::Topic, counter(12)?).is_ok_and(|d| d.gap));
+    /// assert_eq!(window.high(), counter(12)?);
+    /// let again = window.judge(ReplayRoute::Topic, counter(12)?);
+    /// assert_eq!(again, Err(ReplayRefusal::Duplicate));
+    /// let old = window.judge(ReplayRoute::Topic, counter(9)?);
+    /// assert_eq!(old, Err(ReplayRefusal::BelowFloor));
+    /// # Ok::<(), E2eError>(())
     /// ```
-    #[must_use = "inspect the replay decision and commit the updated window"]
-    pub fn judge(self, route: ReplayRoute, counter: u64) -> ReplayDecision {
+    pub const fn judge(
+        &mut self,
+        route: ReplayRoute,
+        counter: SequenceCounter,
+    ) -> Result<ReplayDelivery, ReplayRefusal> {
+        let counter = counter.raw;
         if counter > self.high_water {
             let distance = counter.saturating_sub(self.high_water);
             let beyond = distance.saturating_sub(WINDOW_WIDTH);
             let lost = self.evicted(distance).saturating_add(beyond);
-            ReplayDecision {
-                window: self.slide(counter),
-                refusal: None,
+            self.slide(counter);
+            return Ok(ReplayDelivery {
                 lost,
                 gap: distance > 1,
-            }
-        } else if counter < self.epoch_floor {
-            refuse(self, ReplayRefusal::BelowFloor)
-        } else if self.high_water.saturating_sub(counter) >= WINDOW_WIDTH {
-            refuse(self, ReplayRefusal::OutOfWindow)
-        } else if self.is_seen(self.high_water.saturating_sub(counter)) {
-            refuse(self, ReplayRefusal::Duplicate)
-        } else {
-            let refusal = match route {
-                ReplayRoute::Topic => Some(ReplayRefusal::LateTopic),
-                ReplayRoute::Request => None,
-            };
-            ReplayDecision {
-                window: self.mark(counter),
-                refusal,
+            });
+        }
+        // BelowFloor, OutOfWindow and Duplicate return before marking.
+        // A fresh late topic is marked seen before LateTopic is returned.
+        if counter < self.epoch_floor {
+            return Err(ReplayRefusal::BelowFloor);
+        }
+        let offset = self.high_water.saturating_sub(counter);
+        if offset >= WINDOW_WIDTH {
+            return Err(ReplayRefusal::OutOfWindow);
+        }
+        if self.is_seen(offset) {
+            return Err(ReplayRefusal::Duplicate);
+        }
+        self.mark(counter);
+        match route {
+            ReplayRoute::Topic => Err(ReplayRefusal::LateTopic),
+            ReplayRoute::Request => Ok(ReplayDelivery {
                 lost: 0,
                 gap: false,
-            }
+            }),
+        }
+    }
+
+    /// Verifies a received frame, then judges its counter.
+    ///
+    /// The order is fixed: framing and CRC, numerical identity, incarnation,
+    /// replay. The window is written only after the first three have passed, so
+    /// a corrupted, misrouted or restarted sender's frame cannot move it.
+    ///
+    /// # Errors
+    ///
+    /// * [`AdmitError::Frame`]: verification failed. The window is unchanged.
+    /// * [`AdmitError::OtherIncarnation`]: intact, but from another epoch of the
+    ///   sender. The window is unchanged.
+    /// * [`AdmitError::Replay`]: refused as described at [`Self::judge`].
+    pub fn admit<'a>(
+        &mut self,
+        slot: SlotExpectation<'_>,
+        frame: &'a [u8],
+    ) -> Result<AdmittedFrame<'a>, AdmitError> {
+        let kind = slot.route.frame_kind();
+        let verified =
+            match E2eProfile1::verify_serialized(kind, slot.source_id, slot.declared, frame) {
+                Ok(verified) => verified,
+                Err(error) => return Err(AdmitError::Frame(error)),
+            };
+        let stamp = verified.stamp();
+        if stamp.incarnation.raw != slot.incarnation.raw {
+            return Err(AdmitError::OtherIncarnation(stamp.incarnation));
+        }
+        match self.judge(slot.route, stamp.counter) {
+            Ok(delivery) => Ok(AdmittedFrame {
+                verified_frame: verified,
+                window_delivery: delivery,
+            }),
+            Err(refusal) => Err(AdmitError::Replay(refusal)),
         }
     }
 
     /// True iff `counter` is currently an unseen in-window hole above the join floor.
     #[must_use]
-    pub fn is_missing(&self, counter: u64) -> bool {
-        self.epoch_floor <= counter
-            && counter <= self.high_water
-            && self.high_water.saturating_sub(counter) < WINDOW_WIDTH
-            && !self.is_seen(self.high_water.saturating_sub(counter))
+    pub const fn is_missing(&self, counter: SequenceCounter) -> bool {
+        self.epoch_floor <= counter.raw
+            && counter.raw <= self.high_water
+            && self.high_water.saturating_sub(counter.raw) < WINDOW_WIDTH
+            && !self.is_seen(self.high_water.saturating_sub(counter.raw))
     }
 
     /// Count all currently unseen eligible holes in the window (`evicted 64`).
     #[must_use]
-    pub fn pending_holes(&self) -> u64 {
+    pub const fn pending_holes(&self) -> u64 {
         self.evicted(WINDOW_WIDTH)
     }
 
-    /// Fold a sequence of counters through [`Self::judge`] (`Wires.Replay.history`).
-    #[must_use = "retain the replay window after folding history"]
-    pub fn apply_history(self, route: ReplayRoute, counters: &[u64]) -> Self {
-        let mut current = self;
+    /// Replays a log of counters through [`Self::judge`], for example to rebuild
+    /// a window after a restart (`Wires.Replay.history`). The individual
+    /// decisions are dropped.
+    pub fn apply_history(&mut self, route: ReplayRoute, counters: &[SequenceCounter]) {
         let mut idx: usize = 0;
         while let Some(&counter) = counters.get(idx) {
-            current = current.judge(route, counter).window;
+            let _decision = self.judge(route, counter);
             idx = idx.saturating_add(1);
         }
-        current
     }
 }
+
+#[cfg(not(charon))]
+impl core::fmt::Display for ReplayRoute {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(match self {
+            Self::Topic => "topic",
+            Self::Request => "request",
+        })
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for ReplayRefusal {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(match self {
+            Self::BelowFloor => "counter is below the epoch floor",
+            Self::OutOfWindow => "counter is 64 or more behind the high-water mark",
+            Self::Duplicate => "counter was already seen",
+            Self::LateTopic => "late topic counter was marked but not delivered",
+            Self::Stale => "restart run is ineligible or incomplete",
+            Self::Retired => "incarnation is retired",
+            Self::Older => "incarnation is older than the reference",
+            Self::Contended => "sender slot is held by another caller",
+        })
+    }
+}
+
+#[cfg(not(charon))]
+impl core::error::Error for ReplayRefusal {}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for AdmitError {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Frame(error) => core::fmt::Display::fmt(error, f),
+            Self::OtherIncarnation(id) => crate::display::pad(
+                f,
+                format_args!(
+                    "frame is from another sender incarnation 0x{:020x}",
+                    id.get()
+                ),
+            ),
+            Self::Replay(refusal) => core::fmt::Display::fmt(refusal, f),
+        }
+    }
+}
+
+// `Display` already prints the inner error, so `source` stays `None` to keep it
+// from being reported twice.
+#[cfg(not(charon))]
+impl core::error::Error for AdmitError {}

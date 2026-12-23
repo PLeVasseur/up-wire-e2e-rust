@@ -3,5 +3,13 @@
 version = 4
 
 [[package]]
+name = "up-core"
+version = "0.1.0"
+source = "git+https://github.com/PLeVasseur/up-rust?rev=bb4a7fd0924cd8a5f1db6dfbb66423a98d706cf4#bb4a7fd0924cd8a5f1db6dfbb66423a98d706cf4"
+
+[[package]]
 name = "up-wire-e2e"
 version = "0.1.0"
+dependencies = [
+ "up-core",
+]

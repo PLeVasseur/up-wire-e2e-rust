@@ -2,25 +2,29 @@
 //! E2E Profile 1 framing, header checks, and protect/verify entry points.
 //!
 //! Corresponds to `UPProtocol.Spec.Wires.Profile` (`Kind`, `headerSize`, `stored`,
-//! `responseTuple`, `methodOK`, `integrity`, `classifyID`, `verifySerialized`, `stamp`,
-//! `echoes`, `originHeader`, `checkResponseFields`, `replyHeader`).
+//! `methodOK`, `integrity`, `classifyID`, `verifySerialized`, `stamp`, `echoes`,
+//! `originHeader`, `replyHeader`).
 
 use crate::checksum::{
     encode_u16_big_endian, encode_u32_big_endian, encode_u48_big_endian, encode_u64_big_endian,
     encode_u80_big_endian, read_big_endian_field, Crc64Xz,
 };
 use crate::data_id::{write_slice, DataId};
-use crate::replay::{SequenceStamp, COUNTER_BOUND, INCARNATION_BOUND};
+use crate::response::{EchoError, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields};
+use crate::stamp::{Incarnation, SequenceCounter, SequenceStamp};
 
 /// Largest outer frame extent (`u32::MAX`), widened to `u128` for the overflow check.
 ///
 /// Spelled as a literal for the same reason as `checksum::U64_ALL_ONES`.
 const MAX_EXTENT: u128 = 0xffff_ffff;
 
+/// Header length that holds a complete stamp (offsets `8..24`).
+const STAMP_END: usize = 24;
+
 /// Route-selected E2E Profile 1 frame header layout (`Wires.E2E.Kind`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub enum FrameKind {
     /// Publish or notification header (32 bytes, CRC at offsets `24..32`).
     Topic,
@@ -34,7 +38,7 @@ impl FrameKind {
     /// Total header length in octets including the eight stored CRC octets (`E2E.headerSize`).
     #[must_use]
     #[inline]
-    pub fn header_size(self) -> usize {
+    pub const fn header_size(self) -> usize {
         match self {
             FrameKind::Topic => 32,
             FrameKind::Request | FrameKind::Response => 48,
@@ -44,7 +48,7 @@ impl FrameKind {
     /// Byte offset of the stored 8-byte CRC-64/XZ field (`headerSize - 8`).
     #[must_use]
     #[inline]
-    pub fn crc_offset(self) -> usize {
+    pub const fn crc_offset(self) -> usize {
         match self {
             FrameKind::Topic => 24,
             FrameKind::Request | FrameKind::Response => 40,
@@ -52,10 +56,33 @@ impl FrameKind {
     }
 }
 
+/// Kind of frame a sender originates. Responses are built by
+/// [`E2eProfile1::protect_reply`] instead.
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub enum OriginKind {
+    /// Publish or notification.
+    Topic,
+    /// RPC request.
+    Request,
+}
+
+impl OriginKind {
+    /// Header layout of this frame.
+    #[inline]
+    pub const fn frame_kind(self) -> FrameKind {
+        match self {
+            OriginKind::Topic => FrameKind::Topic,
+            OriginKind::Request => FrameKind::Request,
+        }
+    }
+}
+
 /// Named Profile 1 verification and framing error taxonomy (`E2E.Fault` / `E2E.SendError`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub enum E2eError {
     /// Bad framing, length, method fields, response tuple, or CRC-64/XZ mismatch.
     Corrupt,
@@ -69,7 +96,7 @@ pub enum E2eError {
     CounterOutOfRange,
     /// Start timestamp exceeds the 48-bit wire bound (`>= 2^48`).
     StartOutOfRange,
-    /// Echoed incarnation exceeds the 80-bit wire bound (`>= 2^80`).
+    /// Incarnation exceeds the 80-bit wire bound (`>= 2^80`).
     IncarnationOutOfRange,
     /// Response result octet outside `0..=3`.
     InvalidResultCode,
@@ -86,7 +113,7 @@ pub enum E2eError {
 /// storage bytes past `32` are zero-padded for [`FrameKind::Topic`].
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
 pub struct ProtectedHeader {
     raw_octets: [u8; 48],
     header_kind: FrameKind,
@@ -94,16 +121,15 @@ pub struct ProtectedHeader {
 
 impl ProtectedHeader {
     /// Route frame kind for which this header was sealed.
-    #[must_use = "use the sealed header frame kind"]
     #[inline]
-    pub fn frame_kind(&self) -> FrameKind {
+    pub const fn frame_kind(&self) -> FrameKind {
         self.header_kind
     }
 
     /// Active wire header byte length (`32` for [`FrameKind::Topic`], `48` for RPC).
     #[must_use]
     #[inline]
-    pub fn byte_len(&self) -> usize {
+    pub const fn byte_len(&self) -> usize {
         self.header_kind.header_size()
     }
 
@@ -118,10 +144,9 @@ impl ProtectedHeader {
     }
 
     /// Read the big-endian 32-bit Data-ID at offsets `0..4`.
-    #[must_use = "use the decoded DataId"]
     #[inline]
     pub fn data_id(&self) -> DataId {
-        DataId::new(read_big_endian_field(&self.raw_octets, 0, 4) as u32)
+        read_data_id(&self.raw_octets, 0)
     }
 
     /// Read the big-endian 32-bit declared frame extent at offsets `4..8`.
@@ -132,57 +157,139 @@ impl ProtectedHeader {
     }
 
     /// Extract the 48-bit counter and 80-bit incarnation stamp at offsets `8..24`.
-    #[must_use = "use the extracted sequence stamp"]
     #[inline]
     pub fn stamp(&self) -> SequenceStamp {
-        E2eProfile1::extract_stamp(&self.raw_octets)
+        read_stamp(&self.raw_octets)
     }
 
     /// Read the stored 64-bit CRC-64/XZ field at the header's sealed [`FrameKind`] offset.
     #[must_use]
     #[inline]
     pub fn stored_crc(&self) -> u64 {
-        E2eProfile1::stored_crc(self.header_kind, &self.raw_octets)
+        read_crc(self.header_kind, &self.raw_octets)
     }
 }
 
-/// Unvalidated RPC request expectation checked by [`E2eProfile1::echoes_request`] (`E2E.Call`).
+/// A frame that passed [`E2eProfile1::verify_serialized`], borrowed from the received octets.
+///
+/// Only `verify_serialized` builds one, so holding a value is evidence that length, method
+/// fields, CRC-64/XZ and numerical identity were checked. It cannot be forged:
+///
+/// ```compile_fail,E0451
+/// use up_wire_e2e::{FrameKind, VerifiedPayload};
+///
+/// let forged = VerifiedPayload { frame_octets: &[], header_kind: FrameKind::Topic };
+/// ```
+///
+/// and it cannot outlive the frame:
+///
+/// ```compile_fail,E0597
+/// use up_wire_e2e::{DataId, E2eProfile1, FrameKind};
+///
+/// let verified = {
+///     let frame = [0u8; 40];
+///     E2eProfile1::verify_serialized(FrameKind::Topic, DataId::new(1), &[], &frame)
+/// };
+/// assert!(verified.is_err());
+/// ```
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
-pub struct ReplyExpectation {
-    /// Originating client Data-ID echoed at offsets `24..28`.
-    pub client_id: DataId,
-    /// Stamp of the originating request echoed at offsets `8..24`.
-    pub sent_stamp: SequenceStamp,
-    /// Lossless signed 32-bit effective outer `commstatus` (absence is `0`).
-    pub outer_commstatus: i32,
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
+pub struct VerifiedPayload<'a> {
+    frame_octets: &'a [u8],
+    header_kind: FrameKind,
 }
 
-/// Unvalidated inputs for constructing a Profile 1 RPC response header (`E2E.Reply`),
-/// validated by [`E2eProfile1::protect_reply`].
+impl<'a> VerifiedPayload<'a> {
+    /// The octets after the header. May be empty.
+    #[must_use]
+    #[inline]
+    pub fn payload(&self) -> &'a [u8] {
+        match self.frame_octets.get(self.header_kind.header_size()..) {
+            Some(payload) => payload,
+            // Unreachable: verification checked the header length.
+            None => &[],
+        }
+    }
+
+    /// Header layout the frame was verified against.
+    #[inline]
+    pub const fn frame_kind(&self) -> FrameKind {
+        self.header_kind
+    }
+
+    /// The sender's Data-ID.
+    #[inline]
+    pub fn data_id(&self) -> DataId {
+        read_data_id(self.frame_octets, 0)
+    }
+
+    /// The frame's counter and incarnation. A response carries the stamp of its request.
+    #[inline]
+    pub fn stamp(&self) -> SequenceStamp {
+        read_stamp(self.frame_octets)
+    }
+
+    /// What a response says, or `None` for a topic or request frame.
+    #[must_use]
+    pub fn reply_outcome(&self) -> Option<ReplyOutcome> {
+        match self.header_kind {
+            FrameKind::Response => match read_response_fields(self.frame_octets).decode() {
+                Ok(outcome) => Some(outcome),
+                // Unreachable: verification checked the row.
+                Err(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Checks that this response answers the outstanding request (`E2E.echoes`).
+    ///
+    /// # Errors
+    ///
+    /// The first problem found, in this order: [`EchoError::NotAResponse`],
+    /// [`EchoError::ClientMismatch`], [`EchoError::StampMismatch`],
+    /// [`EchoError::StatusMismatch`].
+    pub fn check_echo(&self, expectation: &ReplyExpectation) -> Result<(), EchoError> {
+        match self.header_kind {
+            FrameKind::Response => {}
+            _ => return Err(EchoError::NotAResponse),
+        }
+        if read_data_id(self.frame_octets, 24).raw != expectation.client_id.raw {
+            return Err(EchoError::ClientMismatch);
+        }
+        let observed = read_stamp(self.frame_octets);
+        let sent = expectation.sent_stamp;
+        if observed.counter.raw != sent.counter.raw
+            || observed.incarnation.raw != sent.incarnation.raw
+        {
+            return Err(EchoError::StampMismatch);
+        }
+        let status = read_response_fields(self.frame_octets).status;
+        if status as i32 != expectation.outer_commstatus.raw_code() {
+            return Err(EchoError::StatusMismatch);
+        }
+        Ok(())
+    }
+}
+
+/// A received frame and the payload octets its CRC covers after the header.
+///
+/// Both are byte slices, so they are named here rather than passed side by side.
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
-pub struct ReplyDescriptor {
-    /// Server method Data-ID at offsets `0..4`.
-    pub server_id: DataId,
-    /// Echoed client source Data-ID at offsets `24..28`.
-    pub client_id: DataId,
-    /// Echoed request stamp at offsets `8..24`.
-    pub sent_stamp: SequenceStamp,
-    /// Response result octet at offset `29`.
-    pub result_code: u8,
-    /// Response status field at offsets `30..32`.
-    pub status_code: u16,
-    /// Response refusal-kind octet at offset `32`.
-    pub refusal_code: u8,
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
+pub struct CoveredFrame<'a> {
+    /// The complete outer frame, starting with the header.
+    pub frame: &'a [u8],
+    /// The payload octets covered by the CRC.
+    pub payload: &'a [u8],
 }
 
 /// Stateless entry-point namespace for E2E Profile 1 framing, verification, and protection.
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub struct E2eProfile1;
 
 fn contains_data_id(declared: &[DataId], target: DataId) -> bool {
@@ -196,6 +303,59 @@ fn contains_data_id(declared: &[DataId], target: DataId) -> bool {
     false
 }
 
+/// Data-ID field at `offset`. The caller has checked the length.
+#[inline]
+fn read_data_id(frame: &[u8], offset: usize) -> DataId {
+    DataId::new(read_big_endian_field(frame, offset, 4) as u32)
+}
+
+/// Stamp field at offsets `8..24`. The caller has checked the length.
+#[inline]
+fn read_stamp(frame: &[u8]) -> SequenceStamp {
+    // Six and ten octets always fit the checked types.
+    SequenceStamp {
+        counter: SequenceCounter {
+            raw: read_big_endian_field(frame, 8, 6) as u64,
+        },
+        incarnation: Incarnation {
+            raw: read_big_endian_field(frame, 14, 10),
+        },
+    }
+}
+
+/// Stored CRC field of `kind`. The caller has checked the length.
+#[inline]
+fn read_crc(kind: FrameKind, frame: &[u8]) -> u64 {
+    read_big_endian_field(frame, kind.crc_offset(), 8) as u64
+}
+
+/// Response row at offsets `29..33`. The caller has checked the length.
+#[inline]
+fn read_response_fields(frame: &[u8]) -> ResponseFields {
+    ResponseFields {
+        result: read_big_endian_field(frame, 29, 1) as u8,
+        status: read_big_endian_field(frame, 30, 2) as u16,
+        refusal: read_big_endian_field(frame, 32, 1) as u8,
+    }
+}
+
+/// Route-specific method fields and reserved zero octets (`E2E.methodOK`).
+fn check_method_fields(kind: FrameKind, frame: &[u8]) -> bool {
+    match kind {
+        FrameKind::Topic => true,
+        FrameKind::Request => {
+            read_big_endian_field(frame, 24, 4) == read_big_endian_field(frame, 0, 4)
+                && read_big_endian_field(frame, 28, 1) == 2
+                && read_big_endian_field(frame, 29, 11) == 0
+        }
+        FrameKind::Response => {
+            read_big_endian_field(frame, 28, 1) == 3
+                && read_big_endian_field(frame, 33, 7) == 0
+                && read_response_fields(frame).decode().is_ok()
+        }
+    }
+}
+
 #[inline(always)]
 fn header_crc(octets: &[u8; 48], front_len: usize, payload: &[u8]) -> u64 {
     let slice: &[u8] = octets;
@@ -203,6 +363,15 @@ fn header_crc(octets: &[u8; 48], front_len: usize, payload: &[u8]) -> u64 {
         Some(front) => Crc64Xz::compute_pair(front, payload),
         None => 0,
     }
+}
+
+/// Write the fields every header starts with: Data-ID, extent, counter and incarnation.
+#[inline(always)]
+fn write_common(octets: &mut [u8; 48], id: DataId, extent: u32, stamp: SequenceStamp) {
+    write_slice(octets, 0, &encode_u32_big_endian(id.raw));
+    write_slice(octets, 4, &encode_u32_big_endian(extent));
+    write_slice(octets, 8, &encode_u48_big_endian(stamp.counter.raw));
+    write_slice(octets, 14, &encode_u80_big_endian(stamp.incarnation.raw));
 }
 
 /// Seal `header` in place: store the big-endian CRC-64/XZ of its covered octets and `payload`
@@ -217,121 +386,85 @@ fn seal_header(header: &mut ProtectedHeader, payload: &[u8]) {
     write_slice(&mut header.raw_octets, front_len, &tag);
 }
 
+/// Outer frame length, or `None` above `u32::MAX`.
+#[inline(always)]
+const fn frame_extent(kind: FrameKind, payload_len: usize) -> Option<u32> {
+    let extent = (kind.header_size() as u128).saturating_add(payload_len as u128);
+    if extent > MAX_EXTENT {
+        None
+    } else {
+        Some(extent as u32)
+    }
+}
+
 impl E2eProfile1 {
-    /// Read the stored CRC-64/XZ field from the last eight octets of the header (`E2E.stored`).
+    /// Read the CRC-64/XZ field of an unverified frame (`E2E.stored`).
+    ///
+    /// `None` if the frame is shorter than its header.
     #[must_use]
     #[inline]
-    pub fn stored_crc(kind: FrameKind, frame: &[u8]) -> u64 {
-        read_big_endian_field(frame, kind.crc_offset(), 8) as u64
+    pub fn stored_crc(kind: FrameKind, frame: &[u8]) -> Option<u64> {
+        if frame.len() < kind.header_size() {
+            return None;
+        }
+        Some(read_crc(kind, frame))
     }
 
-    /// Extract the counter (`8..14`) and incarnation (`14..24`) stamp (`E2E.stamp`).
-    #[must_use = "use the extracted sequence stamp"]
+    /// Read the counter (`8..14`) and incarnation (`14..24`) of an unverified frame (`E2E.stamp`).
+    ///
+    /// `None` if the frame is shorter than 24 octets. Use [`VerifiedPayload::stamp`] for a stamp
+    /// that can be trusted.
+    ///
+    /// ```
+    /// use up_wire_e2e::E2eProfile1;
+    ///
+    /// assert!(E2eProfile1::extract_stamp(&[0; 24]).is_some_and(|s| s.counter.get() == 0));
+    /// assert!(E2eProfile1::extract_stamp(&[0; 23]).is_none());
+    /// ```
+    #[must_use]
     #[inline]
-    pub fn extract_stamp(frame: &[u8]) -> SequenceStamp {
-        SequenceStamp::new(
-            read_big_endian_field(frame, 8, 6) as u64,
-            read_big_endian_field(frame, 14, 10),
-        )
-    }
-
-    /// Check the four legal response `(result, status, refusal)` rows (`E2E.responseTuple`).
-    #[must_use]
-    pub fn is_valid_response_tuple(
-        result_code: u128,
-        status_code: u128,
-        refusal_code: u128,
-    ) -> bool {
-        match result_code {
-            0 => status_code == 0 && refusal_code == 0,
-            1 => 1 <= status_code && status_code <= 16 && refusal_code == 0,
-            2 | 3 => status_code == 10 && 1 <= refusal_code && refusal_code <= 7,
-            _ => false,
+    pub fn extract_stamp(frame: &[u8]) -> Option<SequenceStamp> {
+        if frame.len() < STAMP_END {
+            return None;
         }
+        Some(read_stamp(frame))
     }
 
-    /// Validate response `(result, status, refusal)` components individually by name
-    /// (`E2E.checkResponseFields`).
+    /// Integrity gate for a frame whose covered payload is not its contiguous tail: length,
+    /// declared extent, method fields and CRC (`E2E.integrity`).
     ///
-    /// # Examples
+    /// This does not check numerical identity, so follow it with [`Self::classify_id`]. For a
+    /// contiguous frame call [`Self::verify_serialized`], which does both.
     ///
-    /// ```
-    /// use up_wire_e2e::{E2eError, E2eProfile1};
+    /// # Errors
     ///
-    /// assert!(E2eProfile1::check_response_fields(0, 0, 0).is_ok());
-    /// assert!(E2eProfile1::check_response_fields(1, 16, 0).is_ok());
-    /// assert!(E2eProfile1::check_response_fields(2, 10, 7).is_ok());
-    /// assert!(matches!(E2eProfile1::check_response_fields(1, 17, 0), Err(E2eError::InvalidStatusCode)));
-    /// assert!(matches!(E2eProfile1::check_response_fields(3, 10, 0), Err(E2eError::InvalidRefusalCode)));
-    /// assert!(matches!(E2eProfile1::check_response_fields(4, 0, 0), Err(E2eError::InvalidResultCode)));
-    /// ```
-    #[must_use = "handle the response field validation result"]
-    pub fn check_response_fields(
-        result_code: u8,
-        status_code: u16,
-        refusal_code: u8,
-    ) -> Result<(), E2eError> {
-        // Unknown result octets first: the `match` then has two constant arms (`0`, `1`) and a
-        // default (`2 | 3`), so no target gets a jump table.
-        if result_code > 3 {
-            return Err(E2eError::InvalidResultCode);
-        }
-        match result_code {
-            0 if status_code != 0 => Err(E2eError::InvalidStatusCode),
-            0 if refusal_code != 0 => Err(E2eError::InvalidRefusalCode),
-            0 => Ok(()),
-            1 if !(1 <= status_code && status_code <= 16) => Err(E2eError::InvalidStatusCode),
-            1 if refusal_code != 0 => Err(E2eError::InvalidRefusalCode),
-            1 => Ok(()),
-            _ if status_code != 10 => Err(E2eError::InvalidStatusCode),
-            _ if !(1 <= refusal_code && refusal_code <= 7) => Err(E2eError::InvalidRefusalCode),
-            _ => Ok(()),
-        }
-    }
-
-    /// Check route-specific method header fields and reserved zero bytes (`E2E.methodOK`).
-    #[must_use]
-    pub fn check_method_fields(kind: FrameKind, frame: &[u8]) -> bool {
-        match kind {
-            FrameKind::Topic => true,
-            FrameKind::Request => {
-                read_big_endian_field(frame, 24, 4) == read_big_endian_field(frame, 0, 4)
-                    && read_big_endian_field(frame, 28, 1) == 2
-                    && read_big_endian_field(frame, 29, 11) == 0
-            }
-            FrameKind::Response => {
-                read_big_endian_field(frame, 28, 1) == 3
-                    && read_big_endian_field(frame, 33, 7) == 0
-                    && Self::is_valid_response_tuple(
-                        read_big_endian_field(frame, 29, 1),
-                        read_big_endian_field(frame, 30, 2),
-                        read_big_endian_field(frame, 32, 1),
-                    )
-            }
-        }
-    }
-
-    /// Common integrity gate: length, declared extent, method fields, composition row, and CRC
-    /// (`E2E.integrity`).
-    #[must_use]
-    pub fn check_integrity(kind: FrameKind, frame: &[u8], payload: &[u8], row_valid: bool) -> bool {
+    /// [`E2eError::Corrupt`] if any check fails.
+    pub fn check_integrity(kind: FrameKind, covered: CoveredFrame<'_>) -> Result<(), E2eError> {
+        let frame = covered.frame;
         if frame.len() < kind.header_size()
             || read_big_endian_field(frame, 4, 4) != frame.len() as u128
-            || !Self::check_method_fields(kind, frame)
-            || !row_valid
+            || !check_method_fields(kind, frame)
         {
-            return false;
+            return Err(E2eError::Corrupt);
         }
         match frame.get(..kind.crc_offset()) {
-            Some(covered_header) => {
-                Crc64Xz::compute_pair(covered_header, payload) == Self::stored_crc(kind, frame)
+            Some(front) => {
+                if Crc64Xz::compute_pair(front, covered.payload) == read_crc(kind, frame) {
+                    Ok(())
+                } else {
+                    Err(E2eError::Corrupt)
+                }
             }
-            None => false,
+            None => Err(E2eError::Corrupt),
         }
     }
 
     /// Classify numerical wire identity after framing and CRC verification (`E2E.classifyID`).
-    #[must_use = "handle the numerical identity classification result"]
+    ///
+    /// # Errors
+    ///
+    /// * [`E2eError::UndeclaredId`]: `wire_id` is not in `declared`.
+    /// * [`E2eError::IdentityMismatch`]: `wire_id` is declared but is not `expected`.
     pub fn classify_id(
         expected: DataId,
         declared: &[DataId],
@@ -346,89 +479,85 @@ impl E2eProfile1 {
         }
     }
 
-    /// Verify a contiguous serialized E2E Profile 1 frame (`E2E.verifySerialized`), returning
-    /// its verified [`SequenceStamp`] on success.
-    #[must_use = "handle the Profile 1 frame verification result"]
-    pub fn verify_serialized(
+    /// Verify a contiguous serialized E2E Profile 1 frame (`E2E.verifySerialized`).
+    ///
+    /// The returned view borrows `frame`. It does not check for replays: see
+    /// [`ReplayWindow::admit`](crate::ReplayWindow::admit).
+    ///
+    /// # Errors
+    ///
+    /// The first problem found, in this order:
+    ///
+    /// * [`E2eError::Corrupt`]: length, extent, method fields or CRC.
+    /// * [`E2eError::UndeclaredId`]: the wire Data-ID is not in `declared`.
+    /// * [`E2eError::IdentityMismatch`]: the wire Data-ID is not `expected`.
+    pub fn verify_serialized<'a>(
         kind: FrameKind,
         expected: DataId,
         declared: &[DataId],
-        frame: &[u8],
-    ) -> Result<SequenceStamp, E2eError> {
-        let Some(payload) = frame.get(kind.header_size()..) else {
-            return Err(E2eError::Corrupt);
+        frame: &'a [u8],
+    ) -> Result<VerifiedPayload<'a>, E2eError> {
+        let payload = match frame.get(kind.header_size()..) {
+            Some(payload) => payload,
+            None => return Err(E2eError::Corrupt),
         };
-        if !Self::check_integrity(kind, frame, payload, true) {
-            return Err(E2eError::Corrupt);
+        match Self::check_integrity(kind, CoveredFrame { frame, payload }) {
+            Ok(()) => {}
+            Err(error) => return Err(error),
         }
-        let wire_id = DataId::new(read_big_endian_field(frame, 0, 4) as u32);
-        match Self::classify_id(expected, declared, wire_id) {
-            Ok(()) => Ok(Self::extract_stamp(frame)),
-            Err(err) => Err(err),
+        match Self::classify_id(expected, declared, read_data_id(frame, 0)) {
+            Ok(()) => Ok(VerifiedPayload {
+                frame_octets: frame,
+                header_kind: kind,
+            }),
+            Err(error) => Err(error),
         }
-    }
-
-    /// Verify that a response frame echoes the client ID, stamp, and lossless outer `commstatus`
-    /// (`E2E.echoes`).
-    #[must_use]
-    pub fn echoes_request(expectation: &ReplyExpectation, frame: &[u8]) -> bool {
-        let observed = Self::extract_stamp(frame);
-        read_big_endian_field(frame, 24, 4) == expectation.client_id.raw as u128
-            && observed.counter == expectation.sent_stamp.counter
-            && observed.incarnation == expectation.sent_stamp.incarnation
-            && expectation.outer_commstatus >= 0
-            && read_big_endian_field(frame, 30, 2) == (expectation.outer_commstatus as u32) as u128
     }
 
     /// Construct and seal a Profile 1 topic (`32`-byte) or request (`48`-byte) header
     /// (`E2E.originHeader` + CRC-64/XZ).
-    #[must_use = "handle the sealed origin header result"]
+    ///
+    /// Every argument has its own type, so arguments in the wrong order do not compile:
+    ///
+    /// ```compile_fail,E0308
+    /// use up_wire_e2e::{DataId, E2eError, E2eProfile1, Incarnation, OriginKind};
+    /// use up_wire_e2e::{SequenceCounter, SequenceStamp};
+    ///
+    /// let stamp = SequenceStamp::new(SequenceCounter::new(1)?, Incarnation::new(2)?);
+    /// let _ = E2eProfile1::protect_origin(OriginKind::Topic, stamp, DataId::new(3), b"");
+    /// # Ok::<(), E2eError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`E2eError::ExtentOverflow`] if header and payload together exceed `u32::MAX` octets.
     #[inline(always)]
     pub fn protect_origin(
+        kind: OriginKind,
         origin_id: DataId,
-        counter: u64,
-        start_millis: u64,
-        entropy: u32,
-        is_request: bool,
+        stamp: SequenceStamp,
         payload: &[u8],
     ) -> Result<ProtectedHeader, E2eError> {
-        if counter >= COUNTER_BOUND {
-            return Err(E2eError::CounterOutOfRange);
-        }
-        if start_millis >= COUNTER_BOUND {
-            return Err(E2eError::StartOutOfRange);
-        }
-        let header_len: usize = if is_request { 48 } else { 32 };
-        let extent = (header_len as u128).saturating_add(payload.len() as u128);
-        if extent > MAX_EXTENT {
-            return Err(E2eError::ExtentOverflow);
-        }
-        let header_kind = if is_request {
-            FrameKind::Request
-        } else {
-            FrameKind::Topic
+        let header_kind = kind.frame_kind();
+        let extent = match frame_extent(header_kind, payload.len()) {
+            Some(extent) => extent,
+            None => return Err(E2eError::ExtentOverflow),
         };
         let mut header = ProtectedHeader {
             raw_octets: [0u8; 48],
             header_kind,
         };
-        let id_bytes = encode_u32_big_endian(origin_id.raw);
-        write_slice(&mut header.raw_octets, 0, &id_bytes);
-        write_slice(
-            &mut header.raw_octets,
-            4,
-            &encode_u32_big_endian(extent as u32),
-        );
-        write_slice(&mut header.raw_octets, 8, &encode_u48_big_endian(counter));
-        write_slice(
-            &mut header.raw_octets,
-            14,
-            &encode_u48_big_endian(start_millis),
-        );
-        write_slice(&mut header.raw_octets, 20, &encode_u32_big_endian(entropy));
-        if is_request {
-            write_slice(&mut header.raw_octets, 24, &id_bytes);
-            write_slice(&mut header.raw_octets, 28, &[2]);
+        write_common(&mut header.raw_octets, origin_id, extent, stamp);
+        match kind {
+            OriginKind::Topic => {}
+            OriginKind::Request => {
+                write_slice(
+                    &mut header.raw_octets,
+                    24,
+                    &encode_u32_big_endian(origin_id.raw),
+                );
+                write_slice(&mut header.raw_octets, 28, &[2]);
+            }
         }
         seal_header(&mut header, payload);
         Ok(header)
@@ -436,63 +565,123 @@ impl E2eProfile1 {
 
     /// Construct and seal a Profile 1 RPC response (`48`-byte) header
     /// (`E2E.replyHeader` + CRC-64/XZ).
-    #[must_use = "handle the sealed reply header result"]
+    ///
+    /// # Errors
+    ///
+    /// [`E2eError::ExtentOverflow`] if header and payload together exceed `u32::MAX` octets.
     #[inline(always)]
     pub fn protect_reply(
         reply: &ReplyDescriptor,
         payload: &[u8],
     ) -> Result<ProtectedHeader, E2eError> {
-        let extent = 48u128.saturating_add(payload.len() as u128);
-        if extent > MAX_EXTENT {
-            return Err(E2eError::ExtentOverflow);
-        }
-        if reply.sent_stamp.counter >= COUNTER_BOUND {
-            return Err(E2eError::CounterOutOfRange);
-        }
-        if reply.sent_stamp.incarnation >= INCARNATION_BOUND {
-            return Err(E2eError::IncarnationOutOfRange);
-        }
-        match Self::check_response_fields(reply.result_code, reply.status_code, reply.refusal_code)
-        {
-            Ok(()) => {}
-            Err(err) => return Err(err),
-        }
+        let extent = match frame_extent(FrameKind::Response, payload.len()) {
+            Some(extent) => extent,
+            None => return Err(E2eError::ExtentOverflow),
+        };
+        let fields = reply.outcome.to_fields();
         let mut header = ProtectedHeader {
             raw_octets: [0u8; 48],
             header_kind: FrameKind::Response,
         };
-        write_slice(
+        write_common(
             &mut header.raw_octets,
-            0,
-            &encode_u32_big_endian(reply.server_id.raw),
-        );
-        write_slice(
-            &mut header.raw_octets,
-            4,
-            &encode_u32_big_endian(extent as u32),
-        );
-        write_slice(
-            &mut header.raw_octets,
-            8,
-            &encode_u48_big_endian(reply.sent_stamp.counter),
-        );
-        write_slice(
-            &mut header.raw_octets,
-            14,
-            &encode_u80_big_endian(reply.sent_stamp.incarnation),
+            reply.server_id,
+            extent,
+            reply.sent_stamp,
         );
         write_slice(
             &mut header.raw_octets,
             24,
             &encode_u32_big_endian(reply.client_id.raw),
         );
-        let [st0, st1] = encode_u16_big_endian(reply.status_code);
+        let [st0, st1] = encode_u16_big_endian(fields.status);
         write_slice(
             &mut header.raw_octets,
             28,
-            &[3, reply.result_code, st0, st1, reply.refusal_code],
+            &[3, fields.result, st0, st1, fields.refusal],
         );
         seal_header(&mut header, payload);
         Ok(header)
     }
 }
+
+// Without the CRC: it would fingerprint a short payload, which may be a credential.
+#[cfg(not(charon))]
+impl core::fmt::Debug for ProtectedHeader {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ProtectedHeader")
+            .field("kind", &self.header_kind)
+            .field("data_id", &self.data_id())
+            .field("extent", &self.declared_extent())
+            .field("stamp", &self.stamp())
+            .finish()
+    }
+}
+
+// Lengths only: a payload may carry a credential.
+#[cfg(not(charon))]
+impl core::fmt::Debug for VerifiedPayload<'_> {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("VerifiedPayload")
+            .field("kind", &self.header_kind)
+            .field("data_id", &self.data_id())
+            .field("stamp", &self.stamp())
+            .field("payload_len", &self.payload().len())
+            .finish()
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Debug for CoveredFrame<'_> {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CoveredFrame")
+            .field("frame_len", &self.frame.len())
+            .field("payload_len", &self.payload.len())
+            .finish()
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for FrameKind {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(match self {
+            Self::Topic => "topic",
+            Self::Request => "request",
+            Self::Response => "response",
+        })
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for OriginKind {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.frame_kind(), f)
+    }
+}
+
+#[cfg(not(charon))]
+impl core::fmt::Display for E2eError {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.pad(match self {
+            Self::Corrupt => "frame failed its length, method-field or CRC check",
+            Self::UndeclaredId => "wire Data-ID is not in the declared sender set",
+            Self::IdentityMismatch => "wire Data-ID is declared but is not the expected source",
+            Self::ExtentOverflow => "header and payload together exceed 2^32 - 1 octets",
+            Self::CounterOutOfRange => "sequence counter does not fit in 48 bits",
+            Self::StartOutOfRange => "start time does not fit in 48 bits",
+            Self::IncarnationOutOfRange => "incarnation does not fit in 80 bits",
+            Self::InvalidResultCode => "response result octet is not in 0..=3",
+            Self::InvalidStatusCode => "response status is illegal for its result",
+            Self::InvalidRefusalCode => "response refusal kind is illegal for its result",
+        })
+    }
+}
+
+#[cfg(not(charon))]
+impl core::error::Error for E2eError {}

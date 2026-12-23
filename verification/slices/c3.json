@@ -1,9 +1,18 @@
 {
   "schema": "up-verify-harness-slice-v2",
-  "slice_id": "up-wire-e2e-c2-profile1-crc-replay",
+  "slice_id": "up-wire-e2e-c3-typed-api-move-only-replay",
   "repo_role": "up-wire-e2e-rust",
   "profile": "pure-core",
-  "trusted_safety_deps": [],
+  "trusted_safety_deps": [
+    {
+      "package": "up-core",
+      "repo_role": "up-rust",
+      "git_url": "https://github.com/PLeVasseur/up-rust",
+      "rev": "bb4a7fd0924cd8a5f1db6dfbb66423a98d706cf4",
+      "subdir": "safety-core/crates/up-core",
+      "crate_tree_sha256": "92c9a6f4fb91dc5cb59c070cabcd711d34cd250564bdc97560233d0f4d8ee6dc"
+    }
+  ],
   "proofs": {
     "crate_dir": "safety-core/crates/up-wire-e2e",
     "proofs_dir": "proofs",

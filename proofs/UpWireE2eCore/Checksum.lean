@@ -13,7 +13,6 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unusedSimpArgs false
 
 /-- Abstract a Rust `Crc64Block` to `UPProtocol.Safety.Block`. -/
 def absBlock (b : checksum.Crc64Block) : Safety.Block :=
@@ -78,7 +77,7 @@ theorem crc_update_loop_spec (bs : Slice U8) :
     have hi : i.val < bs.val.length := by omega
     rw [checksum.Crc64Xz.impl.update_loop, loop.eq_1]
     simp only [checksum.Crc64Xz.impl.update_loop.body, core.slice.Slice.get,
-      core.slice.index.SliceIndexUsizeSlice, core.slice.index.Usize.get,
+      core.slice.index.Usize.get,
       Slice.getElem?_Usize_eq, List.getElem?_eq_getElem hi, bind_ok]
     obtain ⟨a, ha, hav⟩ := ok_of_spec (crc_feed_byte_spec x bs.val[i.val])
     simp only [ha, lift, bind_ok]
@@ -88,7 +87,7 @@ theorem crc_update_loop_spec (bs : Slice U8) :
     rw [List.drop_eq_getElem_cons (show i.val < (oct bs).length by simpa [oct] using hi)]
     simp only [List.foldl_cons]
     simp only [checksum.Crc64Xz.impl.update_loop, checksum.Crc64Xz.impl.update_loop.body, core.slice.Slice.get,
-      core.slice.index.SliceIndexUsizeSlice, core.slice.index.Usize.get, Slice.getElem?_Usize_eq,
+      core.slice.index.Usize.get, Slice.getElem?_Usize_eq,
       lift, bind_ok] at recStep
     apply WP.spec_mono recStep
     intro y hy

@@ -6,11 +6,30 @@
 #![allow(clippy::unreachable)]
 
 use crate::checksum::{encode_u64_big_endian, read_big_endian_field, sha256, Crc64Block, Crc64Xz};
-use crate::data_id::{CanonicalEndpoint, DataId, DataIdTuple, MAX_TUPLE_OCTETS};
-use crate::profile1::{
-    E2eError, E2eProfile1, FrameKind, ProtectedHeader, ReplyDescriptor, ReplyExpectation,
+use crate::data_id::{
+    CanonicalEndpoint, DataId, DataIdError, DataIdTuple, EndpointError, RouteResources,
+    MAX_TUPLE_OCTETS,
 };
-use crate::{ReplayRefusal, ReplayRoute, ReplayWindow, SequenceStamp};
+use crate::profile1::{E2eError, E2eProfile1, FrameKind, OriginKind, ProtectedHeader};
+use crate::{
+    EchoError, Incarnation, RefusalKind, ReplayRefusal, ReplayRoute, ReplayWindow, ReplyDescriptor,
+    ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp, StartMillis,
+};
+use up_core::{RefusalCode, UCode, UStatusCode};
+
+fn counter(raw: u64) -> SequenceCounter {
+    match SequenceCounter::new(raw) {
+        Ok(counter) => counter,
+        Err(_) => unreachable!(),
+    }
+}
+
+fn stamp(raw: u64, start: u64, entropy: u32) -> SequenceStamp {
+    match StartMillis::new(start) {
+        Ok(start) => SequenceStamp::new(counter(raw), Incarnation::from_start(start, entropy)),
+        Err(_) => unreachable!(),
+    }
+}
 
 #[test]
 fn crc64_xz_check_value_and_block() {
@@ -82,8 +101,8 @@ fn data_id_tuple_derivation_and_domains() {
         resource_id: 0x8001,
     };
     let pub_tuple = match DataIdTuple::for_publish(pub_src, 0x8001) {
-        Some(t) => t,
-        None => unreachable!(),
+        Ok(t) => t,
+        Err(_) => unreachable!(),
     };
     assert_eq!(pub_tuple.kind_tag(), 1);
     assert_eq!(pub_tuple.sender().authority_len(), 11);
@@ -97,12 +116,12 @@ fn data_id_tuple_derivation_and_domains() {
 
     let id1 = pub_tuple.derive_id();
     let id2 = match DataId::derive_publish(pub_src, 0x8001) {
-        Some(v) => v,
-        None => unreachable!(),
+        Ok(v) => v,
+        Err(_) => unreachable!(),
     };
     let id3 = match DataId::derive_from_wire_tag(1, pub_src, 0x8001, None) {
-        Some(v) => v,
-        None => unreachable!(),
+        Ok(v) => v,
+        Err(_) => unreachable!(),
     };
     assert_eq!(id1.raw, id2.raw);
     assert_eq!(id1.raw, id3.raw);
@@ -112,16 +131,29 @@ fn data_id_tuple_derivation_and_domains() {
     );
 
     // Fail-closed wire-tag and domain checks.
-    assert!(!DataIdTuple::is_valid_wire_resource_domain(
-        0, 0x8001, 0x8001, None
-    ));
-    assert!(!DataIdTuple::is_valid_wire_resource_domain(
-        5, 0x8001, 0x8001, None
-    ));
-    assert!(DataIdTuple::from_wire_tag(0, pub_src, 0x8001, None).is_none());
-    assert!(DataIdTuple::from_wire_tag(5, pub_src, 0x8001, None).is_none());
-    assert!(DataIdTuple::from_wire_tag(1, pub_src, 0x8001, Some(pub_src)).is_none());
-    assert!(DataIdTuple::for_publish(pub_src, 0x7fff).is_none());
+    let topic_route = RouteResources {
+        source: 0x8001,
+        route: 0x8001,
+        sink: None,
+    };
+    for tag in [0, 5] {
+        assert_eq!(
+            DataIdTuple::check_wire_resources(tag, topic_route),
+            Err(DataIdError::UnknownKind)
+        );
+        assert_eq!(
+            DataIdTuple::from_wire_tag(tag, pub_src, 0x8001, None),
+            Err(DataIdError::UnknownKind)
+        );
+    }
+    assert_eq!(
+        DataIdTuple::from_wire_tag(1, pub_src, 0x8001, Some(pub_src)),
+        Err(DataIdError::UnexpectedSink)
+    );
+    assert_eq!(
+        DataIdTuple::for_publish(pub_src, 0x7fff),
+        Err(DataIdError::RouteResource)
+    );
 
     // Lone non-ASCII byte (0x80) and 129-byte authority rejected.
     let non_ascii = CanonicalEndpoint {
@@ -131,7 +163,10 @@ fn data_id_tuple_derivation_and_domains() {
         major_version: 1,
         resource_id: 0x8000,
     };
-    assert!(non_ascii.encode_bytes().is_none());
+    assert_eq!(
+        non_ascii.encode_bytes(),
+        Err(EndpointError::AuthorityNotAscii)
+    );
     let over_max = CanonicalEndpoint {
         authority: &[b'a'; 129],
         type_id: 1,
@@ -139,7 +174,10 @@ fn data_id_tuple_derivation_and_domains() {
         major_version: 1,
         resource_id: 0x8000,
     };
-    assert!(over_max.encode_bytes().is_none());
+    assert_eq!(
+        over_max.encode_bytes(),
+        Err(EndpointError::AuthorityTooLong)
+    );
 
     // Exact 292-byte maximum tuple boundary (128B source + 128B sink).
     let max_req_src = CanonicalEndpoint {
@@ -157,15 +195,18 @@ fn data_id_tuple_derivation_and_domains() {
         resource_id: 0x0042,
     };
     let max_tuple = match DataIdTuple::for_request(max_req_src, 0x0042, max_req_sink) {
-        Some(t) => t,
-        None => unreachable!(),
+        Ok(t) => t,
+        Err(_) => unreachable!(),
     };
-    let (buf, total) = max_tuple.materialize();
-    assert_eq!(total, MAX_TUPLE_OCTETS);
-    let expected_from_buf = DataId::from_digest(&sha256(&buf));
+    let bytes = max_tuple.materialize();
+    assert_eq!(bytes.as_bytes().len(), MAX_TUPLE_OCTETS);
+    let expected_from_buf = DataId::from_digest(&sha256(bytes.as_bytes()));
     assert_eq!(max_tuple.derive_id().raw, expected_from_buf.raw);
-    assert!(DataId::derive_request(max_req_src, 0x0042, max_req_sink).is_some());
-    assert!(DataId::derive_from_wire_tag(2, max_req_src, 0x0042, None).is_none());
+    assert!(DataId::derive_request(max_req_src, 0x0042, max_req_sink).is_ok());
+    assert_eq!(
+        DataId::derive_from_wire_tag(2, max_req_src, 0x0042, None),
+        Err(DataIdError::MissingSink)
+    );
 
     // Response and Notification typed constructors.
     let rsp_src = CanonicalEndpoint {
@@ -175,8 +216,8 @@ fn data_id_tuple_derivation_and_domains() {
         major_version: 1,
         resource_id: 0x0042,
     };
-    assert!(DataIdTuple::for_response(rsp_src, 0x0042).is_some());
-    assert!(DataId::derive_response(rsp_src, 0x0042).is_some());
+    assert!(DataIdTuple::for_response(rsp_src, 0x0042).is_ok());
+    assert!(DataId::derive_response(rsp_src, 0x0042).is_ok());
     let notif_sink = CanonicalEndpoint {
         authority: b"dst.local",
         type_id: 30,
@@ -185,99 +226,80 @@ fn data_id_tuple_derivation_and_domains() {
         resource_id: 0,
     };
     let notif_tuple = match DataIdTuple::for_notification(pub_src, 0x8001, notif_sink) {
-        Some(t) => t,
-        None => unreachable!(),
+        Ok(t) => t,
+        Err(_) => unreachable!(),
     };
     assert_eq!(notif_tuple.kind_tag(), 4);
     assert!(notif_tuple.sink().is_some());
-    assert!(DataId::derive_notification(pub_src, 0x8001, notif_sink).is_some());
+    assert!(DataId::derive_notification(pub_src, 0x8001, notif_sink).is_ok());
 }
 
 #[test]
 fn replay_window_rw1_rules_and_monotonicity() {
-    let w0 = ReplayWindow::start(10);
-    assert_eq!(w0.floor(), 10);
-    assert_eq!(w0.high(), 10);
-    assert_eq!(w0.seen_mask(), u64::MAX);
-    assert!(w0.is_seen(0));
-    assert!(!w0.is_seen(64));
+    let start = || ReplayWindow::start(counter(10));
+    let mut w = start();
+    assert_eq!((w.floor(), w.high()), (counter(10), counter(10)));
+    assert_eq!(w.seen_mask(), u64::MAX);
+    assert!(w.is_seen(0));
+    assert!(!w.is_seen(64));
 
-    // Crate-internal defensive monotonicity/bounds guards on slide and mark.
-    let no_rewind = w0.slide(9);
-    assert_eq!(no_rewind.floor(), 10);
-    assert_eq!(no_rewind.high(), 10);
-    assert_eq!(no_rewind.seen_mask(), u64::MAX);
-    let no_rewind_eq = w0.slide(10);
-    assert_eq!(no_rewind_eq.high(), 10);
-    assert_eq!(no_rewind_eq.seen_mask(), u64::MAX);
-    let no_oob_mark_low = w0.mark(9);
-    assert_eq!(no_oob_mark_low.seen_mask(), u64::MAX);
-    let no_oob_mark_high = w0.mark(11);
-    assert_eq!(no_oob_mark_high.seen_mask(), u64::MAX);
+    // Crate-internal guards on slide and mark: no rewind, no out-of-range mark.
+    for refused in [9, 10] {
+        w.slide(refused);
+        assert_eq!(w, start());
+    }
+    for refused in [9, 11] {
+        w.mark(refused);
+        assert_eq!(w, start());
+    }
 
-    // Below floor refused.
-    let d_floor = w0.judge(ReplayRoute::Topic, 9);
-    assert!(matches!(d_floor.refusal, Some(ReplayRefusal::BelowFloor)));
-    assert_eq!(d_floor.window.high(), 10);
+    // Below the floor, and the start counter itself: refused, unchanged.
+    let below = w.judge(ReplayRoute::Topic, counter(9));
+    assert_eq!(below, Err(ReplayRefusal::BelowFloor));
+    let again = w.judge(ReplayRoute::Request, counter(10));
+    assert_eq!(again, Err(ReplayRefusal::Duplicate));
+    assert_eq!(w, start());
 
-    // Duplicate of start counter refused.
-    let d_dup_start = w0.judge(ReplayRoute::Request, 10);
-    assert!(matches!(
-        d_dup_start.refusal,
-        Some(ReplayRefusal::Duplicate)
-    ));
+    // Advance by 3 creates 2 holes (11, 12) and a gap.
+    let advance = w.judge(ReplayRoute::Topic, counter(13));
+    assert!(advance.is_ok_and(|d| d.gap && d.lost == 0));
+    assert_eq!((w.floor(), w.high()), (counter(10), counter(13)));
+    assert!(w.is_missing(counter(11)));
+    assert!(w.is_missing(counter(12)));
+    assert_eq!(w.pending_holes(), 2);
 
-    // Advance by 3 creates 2 holes (11, 12) and gap = true.
-    let d_adv = w0.judge(ReplayRoute::Topic, 13);
-    assert!(d_adv.refusal.is_none());
-    assert!(d_adv.gap);
-    assert_eq!(d_adv.lost, 0);
-    assert_eq!(d_adv.window.floor(), 10);
-    assert_eq!(d_adv.window.high(), 13);
-    assert!(d_adv.window.is_missing(11));
-    assert!(d_adv.window.is_missing(12));
-    assert_eq!(d_adv.window.pending_holes(), 2);
+    // Late topic refuses and marks; the next hit is a duplicate.
+    let late = w.judge(ReplayRoute::Topic, counter(11));
+    assert_eq!(late, Err(ReplayRefusal::LateTopic));
+    assert_eq!(w.high(), counter(13));
+    assert!(!w.is_missing(counter(11)));
+    let repeat = w.judge(ReplayRoute::Topic, counter(11));
+    assert_eq!(repeat, Err(ReplayRefusal::Duplicate));
 
-    // Late topic refuses and marks; subsequent hit is duplicate.
-    let d_late_topic = d_adv.window.judge(ReplayRoute::Topic, 11);
-    assert!(matches!(
-        d_late_topic.refusal,
-        Some(ReplayRefusal::LateTopic)
-    ));
-    assert!(!d_late_topic.window.is_missing(11));
-    let d_dup = d_late_topic.window.judge(ReplayRoute::Topic, 11);
-    assert!(matches!(d_dup.refusal, Some(ReplayRefusal::Duplicate)));
+    // Late request delivers once and marks; the repeat is a duplicate.
+    let late = w.judge(ReplayRoute::Request, counter(12));
+    assert!(late.is_ok_and(|d| !d.gap && d.lost == 0));
+    assert_eq!(w.pending_holes(), 0);
+    let repeat = w.judge(ReplayRoute::Request, counter(12));
+    assert_eq!(repeat, Err(ReplayRefusal::Duplicate));
 
-    // Late request delivers once and marks; repeat is duplicate.
-    let d_late_req = d_late_topic.window.judge(ReplayRoute::Request, 12);
-    assert!(d_late_req.refusal.is_none());
-    assert_eq!(d_late_req.window.pending_holes(), 0);
-    let d_late_req_dup = d_late_req.window.judge(ReplayRoute::Request, 12);
-    assert!(matches!(
-        d_late_req_dup.refusal,
-        Some(ReplayRefusal::Duplicate)
-    ));
+    // A jump past the window evicts 2 holes and adds 87 - 64 distant losses.
+    let mut jumped = start();
+    jumped.apply_history(ReplayRoute::Topic, &[counter(13)]);
+    let jump = jumped.judge(ReplayRoute::Request, counter(100));
+    assert!(jump.is_ok_and(|d| d.gap && d.lost == 25));
+    assert_eq!(jumped.high(), counter(100));
+    let ancient = jumped.judge(ReplayRoute::Request, counter(36));
+    assert_eq!(ancient, Err(ReplayRefusal::OutOfWindow));
 
-    // Jump > 64 evicts holes and adds distant loss.
-    let d_jump = d_adv.window.judge(ReplayRoute::Request, 100);
-    assert!(d_jump.refusal.is_none());
-    assert!(d_jump.gap);
-    assert_eq!(d_jump.window.high(), 100);
-    // 2 evicted holes + (87 - 64) = 25.
-    assert_eq!(d_jump.lost, 25);
-
-    // History fold and refusal wire codes.
-    let wf = w0.apply_history(ReplayRoute::Topic, &[13, 11, 12]);
-    assert_eq!(wf.floor(), 10);
-    assert_eq!(wf.high(), 13);
-    assert_eq!(wf.pending_holes(), 0);
-    assert_eq!(ReplayRefusal::Stale.wire_code(), Some(1));
-    assert_eq!(ReplayRefusal::LateTopic.wire_code(), None);
-    let stamp = match SequenceStamp::from_parts(7, 99, 0x1234_5678) {
-        Some(s) => s,
-        None => unreachable!(),
-    };
-    assert!(stamp.is_wire_valid());
+    // History fold and refusal kinds.
+    let mut folded = start();
+    folded.apply_history(ReplayRoute::Topic, &[counter(13), counter(11), counter(12)]);
+    assert_eq!((folded.floor(), folded.high()), (counter(10), counter(13)));
+    assert_eq!(folded.pending_holes(), 0);
+    let kind = ReplayRefusal::Stale.refusal_kind();
+    assert_eq!(kind.map(RefusalKind::wire_code), Some(1));
+    assert_eq!(ReplayRefusal::LateTopic.refusal_kind(), None);
 }
 
 fn assemble(header: &ProtectedHeader, payload: &[u8], out: &mut [u8]) -> usize {
@@ -304,7 +326,12 @@ fn profile1_topic_request_and_reply_roundtrip() {
     let topic_id = DataId::new(0x1122_3344);
     let declared = [DataId::new(0xdead_beef), topic_id];
     let payload = b"hello-e2e";
-    let hdr = match E2eProfile1::protect_origin(topic_id, 42, 1000, 0xabcd_ef01, false, payload) {
+    let hdr = match E2eProfile1::protect_origin(
+        OriginKind::Topic,
+        topic_id,
+        stamp(42, 1000, 0xabcd_ef01),
+        payload,
+    ) {
         Ok(h) => h,
         Err(_) => unreachable!(),
     };
@@ -320,17 +347,23 @@ fn profile1_topic_request_and_reply_roundtrip() {
         None => unreachable!(),
     };
     assert_eq!(
-        hdr.stored_crc(),
-        E2eProfile1::stored_crc(FrameKind::Topic, slice)
+        E2eProfile1::stored_crc(FrameKind::Topic, slice),
+        Some(hdr.stored_crc())
     );
-    let stamp = match E2eProfile1::verify_serialized(FrameKind::Topic, topic_id, &declared, slice) {
-        Ok(s) => s,
-        Err(_) => unreachable!(),
-    };
-    assert_eq!(stamp.counter, 42);
-    assert_eq!(stamp.incarnation, (1000u128 << 32) | 0xabcd_ef01u128);
-    assert_eq!(hdr.stamp().counter, stamp.counter);
-    assert_eq!(hdr.stamp().incarnation, stamp.incarnation);
+    let verified =
+        match E2eProfile1::verify_serialized(FrameKind::Topic, topic_id, &declared, slice) {
+            Ok(s) => s,
+            Err(_) => unreachable!(),
+        };
+    assert_eq!(verified.payload(), payload);
+    assert_eq!(verified.data_id(), topic_id);
+    assert_eq!(verified.stamp(), stamp(42, 1000, 0xabcd_ef01));
+    assert_eq!(
+        verified.stamp().incarnation.get(),
+        (1000 << 32) | 0xabcd_ef01
+    );
+    assert_eq!(hdr.stamp(), verified.stamp());
+    assert_eq!(verified.reply_outcome(), None);
 
     // Corruption takes precedence over identity faults.
     if let Some(slot) = frame.get_mut(35) {
@@ -348,7 +381,12 @@ fn profile1_topic_request_and_reply_roundtrip() {
     // Request + reply round-trip and echo verification.
     let server_id = DataId::new(0x5566_7788);
     let client_id = DataId::new(0x99aa_bbcc);
-    let req_hdr = match E2eProfile1::protect_origin(client_id, 5, 200, 99, true, b"req") {
+    let req_hdr = match E2eProfile1::protect_origin(
+        OriginKind::Request,
+        client_id,
+        stamp(5, 200, 99),
+        b"req",
+    ) {
         Ok(h) => h,
         Err(_) => unreachable!(),
     };
@@ -360,8 +398,8 @@ fn profile1_topic_request_and_reply_roundtrip() {
         None => unreachable!(),
     };
     assert_eq!(
-        req_hdr.stored_crc(),
-        E2eProfile1::stored_crc(FrameKind::Request, req_slice)
+        E2eProfile1::stored_crc(FrameKind::Request, req_slice),
+        Some(req_hdr.stored_crc())
     );
     let req_stamp = match E2eProfile1::verify_serialized(
         FrameKind::Request,
@@ -369,17 +407,19 @@ fn profile1_topic_request_and_reply_roundtrip() {
         &[client_id],
         req_slice,
     ) {
-        Ok(s) => s,
+        Ok(s) => s.stamp(),
         Err(_) => unreachable!(),
     };
 
+    let refused = match RefusalCode::from_code(UCode::InvalidArgument) {
+        Some(code) => code,
+        None => unreachable!(),
+    };
     let reply_desc = ReplyDescriptor {
         server_id,
         client_id,
         sent_stamp: req_stamp,
-        result_code: 1,
-        status_code: 3,
-        refusal_code: 0,
+        outcome: ReplyOutcome::Failed(refused),
     };
     let reply_hdr = match E2eProfile1::protect_reply(&reply_desc, b"rsp") {
         Ok(h) => h,
@@ -393,26 +433,65 @@ fn profile1_topic_request_and_reply_roundtrip() {
         None => unreachable!(),
     };
     assert_eq!(
-        reply_hdr.stored_crc(),
-        E2eProfile1::stored_crc(FrameKind::Response, reply_slice)
+        E2eProfile1::stored_crc(FrameKind::Response, reply_slice),
+        Some(reply_hdr.stored_crc())
     );
-    assert!(E2eProfile1::verify_serialized(
+    let answer = match E2eProfile1::verify_serialized(
         FrameKind::Response,
         server_id,
         &[server_id],
-        reply_slice
-    )
-    .is_ok());
-    let expect_ok = ReplyExpectation {
+        reply_slice,
+    ) {
+        Ok(v) => v,
+        Err(_) => unreachable!(),
+    };
+    assert_eq!(answer.payload(), b"rsp");
+    assert_eq!(answer.reply_outcome(), Some(ReplyOutcome::Failed(refused)));
+    let expected = ReplyExpectation {
         client_id,
         sent_stamp: req_stamp,
-        outer_commstatus: 3,
+        outer_commstatus: UStatusCode::from_raw(3),
     };
-    assert!(E2eProfile1::echoes_request(&expect_ok, reply_slice));
-    let expect_neg = ReplyExpectation {
-        client_id,
-        sent_stamp: req_stamp,
-        outer_commstatus: -1,
+    assert_eq!(answer.check_echo(&expected), Ok(()));
+    let other_client = ReplyExpectation {
+        client_id: server_id,
+        ..expected
     };
-    assert!(!E2eProfile1::echoes_request(&expect_neg, reply_slice));
+    assert_eq!(
+        answer.check_echo(&other_client),
+        Err(EchoError::ClientMismatch)
+    );
+    let other_call = ReplyExpectation {
+        sent_stamp: stamp(6, 200, 99),
+        ..expected
+    };
+    assert_eq!(
+        answer.check_echo(&other_call),
+        Err(EchoError::StampMismatch)
+    );
+    // The outer status is compared as received: 65539 does not wrap to 3.
+    for outer in [-1, 0, 65539] {
+        let other_status = ReplyExpectation {
+            outer_commstatus: UStatusCode::from_raw(outer),
+            ..expected
+        };
+        assert_eq!(
+            answer.check_echo(&other_status),
+            Err(EchoError::StatusMismatch)
+        );
+    }
+    assert_eq!(verified_kind_error(&expected), Err(EchoError::NotAResponse));
+}
+
+/// A verified topic frame never answers a request.
+fn verified_kind_error(expected: &ReplyExpectation) -> Result<(), EchoError> {
+    let id = DataId::new(1);
+    let header = match E2eProfile1::protect_origin(OriginKind::Topic, id, stamp(1, 1, 1), &[]) {
+        Ok(h) => h,
+        Err(_) => unreachable!(),
+    };
+    match E2eProfile1::verify_serialized(FrameKind::Topic, id, &[id], header.as_bytes()) {
+        Ok(v) => v.check_echo(expected),
+        Err(_) => unreachable!(),
+    }
 }

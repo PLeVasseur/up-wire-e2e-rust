@@ -1,19 +1,22 @@
 -- SPDX-License-Identifier: Apache-2.0
-import UpWireE2eCore.Common
+import UpWireE2eCore.Response
 import UPProtocol.Spec.Wires.Window
 
 /-!
-# 64-position RW1 replay window, sequence stamps, and refusal taxonomy
+# 64-position RW1 replay window and its refusals
 
 Refines `UPProtocol.Spec.Wires.Window` (`Route`, `Cause`, `refusalKind`, `Window`,
-`start`, `bit`, `slide`, `mark`, `evicted`, `judge`, `history`) and `E2E.Stamp`.
+`start`, `bit`, `slide`, `mark`, `evicted`, `judge`, `history`).
+
+`judge` takes `&mut self`, so its model returns the new window beside the result. Every refusal
+keeps `floor` and `high`, and every refusal except `LateTopic` returns the same window. The spec
+marks a late topic counter without delivering it, so that one refusal sets one mask bit.
 -/
 
 open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
@@ -41,78 +44,33 @@ def absRefusal : replay.ReplayRefusal → Replay.Cause
   | .Older => .older
   | .Contended => .contended
 
-/-- Abstract `replay.SequenceStamp` to `Wires.E2E.Stamp`. -/
-def absStamp (s : replay.SequenceStamp) : E2E.Stamp := ⟨s.counter.val, s.incarnation.val⟩
-
 /-- Abstract `replay.ReplayWindow` to `Wires.Replay.Window`. -/
 def absWindow (w : replay.ReplayWindow) : Replay.Window :=
   ⟨w.epoch_floor.val, w.high_water.val, Vector.ofFn fun i => w.arrival_mask.val.testBit i.val⟩
 
-/-- Abstract `replay.ReplayDecision` to `Wires.Replay.Judgment`. -/
-def absDecision (d : replay.ReplayDecision) : Replay.Judgment :=
-  ⟨absWindow d.window, d.refusal.map absRefusal, d.lost.val, d.gap⟩
+/-- The spec judgment that a `judge` result and the window it leaves behind stand for. -/
+def absJudgment (r : core.result.Result replay.ReplayDelivery replay.ReplayRefusal)
+    (w : replay.ReplayWindow) : Replay.Judgment :=
+  match r with
+  | .Ok d => ⟨absWindow w, none, d.lost.val, d.gap⟩
+  | .Err c => ⟨absWindow w, some (absRefusal c), 0, false⟩
 
-/-- Well-formedness invariant of `ReplayWindow` (`floor <= high`), preserved by all transitions. -/
+/-- Invariant of `ReplayWindow`: `floor <= high`, and `high` is a 48-bit counter. -/
 def WindowWF (w : replay.ReplayWindow) : Prop :=
-  w.epoch_floor.val ≤ w.high_water.val
+  w.epoch_floor.val ≤ w.high_water.val ∧ w.high_water.val < 2 ^ 48
 
 @[step]
-theorem refusal_wire_code_spec (r : replay.ReplayRefusal) :
-    replay.ReplayRefusal.impl.wire_code r ⦃ c => c.map UScalar.val = Replay.refusalKind (absRefusal r) ⦄ := by
-  cases r <;> simp [replay.ReplayRefusal.impl.wire_code, absRefusal, Replay.refusalKind]
+theorem refusal_kind_spec (r : replay.ReplayRefusal) :
+    replay.ReplayRefusal.impl.refusal_kind r ⦃ k => k.map kindCode = Replay.refusalKind (absRefusal r) ⦄ := by
+  cases r <;> simp [replay.ReplayRefusal.impl.refusal_kind, absRefusal, Replay.refusalKind, kindCode]
 
 @[step]
-theorem sequence_stamp_new_spec (c : U64) (inc : U128) :
-    replay.SequenceStamp.impl.new c inc ⦃ s => absStamp s = ⟨c.val, inc.val⟩ ⦄ := by
-  simp [replay.SequenceStamp.impl.new, absStamp]
-
-@[step]
-theorem sequence_stamp_is_wire_valid_spec (s : replay.SequenceStamp) :
-    replay.SequenceStamp.impl.is_wire_valid s ⦃ b => b = decide (s.counter.val < 2 ^ 48 ∧ s.incarnation.val < 2 ^ 80) ⦄ := by
-  unfold replay.SequenceStamp.impl.is_wire_valid
-  have hc : replay.COUNTER_BOUND.val = 2 ^ 48 := by simp [replay.COUNTER_BOUND]
-  have hi : replay.INCARNATION_BOUND.val = 2 ^ 80 := by simp [replay.INCARNATION_BOUND]
-  split <;> simp_all <;> scalar_tac
-
-@[step]
-theorem sequence_stamp_from_parts_spec (counter start_millis : U64) (entropy : U32) :
-    replay.SequenceStamp.impl.from_parts counter start_millis entropy
-      ⦃ r => r.map absStamp =
-        if counter.val < 2 ^ 48 ∧ start_millis.val < 2 ^ 48 then
-          some ⟨counter.val, start_millis.val * 2 ^ 32 + entropy.val⟩
-        else none ⦄ := by
-  unfold replay.SequenceStamp.impl.from_parts
-  have hc : replay.COUNTER_BOUND.val = 2 ^ 48 := by simp [replay.COUNTER_BOUND]
-  by_cases h1 : counter < replay.COUNTER_BOUND
-  · simp only [h1, ↓reduceIte]
-    by_cases h2 : start_millis < replay.COUNTER_BOUND
-    · simp only [h2, ↓reduceIte]
-      have h1' : counter.val < 2 ^ 48 := by scalar_tac
-      have h2' : start_millis.val < 2 ^ 48 := by scalar_tac
-      step as ⟨s128, hs128⟩
-      step as ⟨sh, hsh⟩
-      step as ⟨e128, he128⟩
-      simp only [bind_ok, lift, WP.spec_ok, Option.map_some, h1', h2', and_self, ↓reduceIte,
-        absStamp, E2E.Stamp.mk.injEq, true_and]
-      have hsval : s128.val = start_millis.val := by rw [hs128]; simp
-      have heval : e128.val = entropy.val := by rw [he128]; simp
-      have hshv : sh.val = start_millis.val * 2 ^ 32 := by
-        rw [hsh, hsval, Nat.shiftLeft_eq]
-        have : start_millis.val * 2 ^ 32 < 2 ^ 128 := by omega
-        exact Nat.mod_eq_of_lt (by simpa [U128.size, U128.numBits] using this)
-      have hent : entropy.val < 2 ^ 32 := by
-        have := entropy.hBounds; simp [UScalarTy.numBits] at this; exact this
-      rw [UScalar.val_or, hshv, heval, mul_pow_or_add _ _ 32 hent]
-    · have h2' : ¬ start_millis.val < 2 ^ 48 := by scalar_tac
-      simp [h2]; omega
-  · have h1' : ¬ counter.val < 2 ^ 48 := by scalar_tac
-    simp [h1]; omega
-
-@[step]
-theorem replay_start_spec (c : U64) :
-    replay.ReplayWindow.impl.start c ⦃ w => absWindow w = Replay.start c.val ∧ WindowWF w ⦄ := by
+theorem replay_start_spec (c : stamp.SequenceCounter) :
+    replay.ReplayWindow.impl.start c ⦃ w =>
+      absWindow w = Replay.start c.raw.val ∧ (CounterWF c → WindowWF w) ⦄ := by
   simp only [replay.ReplayWindow.impl.start, WP.spec_ok, absWindow, Replay.start, Replay.Window.mk.injEq,
-    WindowWF, le_refl, and_true, true_and]
+    WindowWF, CounterWF, le_refl, true_and]
+  refine ⟨?_, fun h => h⟩
   have : (checksum.U64_ALL_ONES).val = 2 ^ 64 - 1 := u64_all_ones_val
   apply Vector.ext
   intro i hi
@@ -121,12 +79,12 @@ theorem replay_start_spec (c : U64) :
 
 @[step]
 theorem replay_floor_spec (w : replay.ReplayWindow) :
-    replay.ReplayWindow.impl.floor w ⦃ f => f = w.epoch_floor ∧ f.val = (absWindow w).floor ⦄ := by
+    replay.ReplayWindow.impl.floor w ⦃ f => f.raw = w.epoch_floor ∧ f.raw.val = (absWindow w).floor ⦄ := by
   simp [replay.ReplayWindow.impl.floor, absWindow]
 
 @[step]
 theorem replay_high_spec (w : replay.ReplayWindow) :
-    replay.ReplayWindow.impl.high w ⦃ h => h = w.high_water ∧ h.val = (absWindow w).high ⦄ := by
+    replay.ReplayWindow.impl.high w ⦃ h => h.raw = w.high_water ∧ h.raw.val = (absWindow w).high ⦄ := by
   simp [replay.ReplayWindow.impl.high, absWindow]
 
 theorem bit_ofFn (f h s : Nat) (i : Nat) :
@@ -150,7 +108,7 @@ theorem wrapping_shr_u64_val (x offset : U64) (ho : offset.val < 64) :
   have hc : (UScalar.cast UScalarTy.U32 offset).val = offset.val := by
     rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; simp; omega
   change (UScalar.wrapping_shr x (UScalar.cast UScalarTy.U32 offset)).bv.toNat = x.bv.toNat >>> offset.bv.toNat
-  simp only [UScalar.wrapping_shr, BitVec.toNat_ushiftRight, UScalarTy.numBits]
+  simp only [UScalar.wrapping_shr, UScalarTy.numBits]
   change x.bv.toNat >>> ((UScalar.cast UScalarTy.U32 offset).val % 64) = _
   rw [hc, Nat.mod_eq_of_lt ho]; rfl
 
@@ -159,7 +117,7 @@ theorem wrapping_shl_u64_val (x d : U64) (hd : d.val < 64) :
   have hc : (UScalar.cast UScalarTy.U32 d).val = d.val := by
     rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; simp; omega
   change (UScalar.wrapping_shl x (UScalar.cast UScalarTy.U32 d)).bv.toNat = (x.bv.toNat <<< d.bv.toNat) % 2 ^ 64
-  simp only [UScalar.wrapping_shl, BitVec.toNat_shiftLeft, UScalarTy.numBits]
+  simp only [UScalar.wrapping_shl, UScalarTy.numBits]
   change (x.bv.toNat <<< ((UScalar.cast UScalarTy.U32 d).val % 64)) % 2 ^ 64 = _
   rw [hc, Nat.mod_eq_of_lt hd]; rfl
 
@@ -188,12 +146,13 @@ theorem replay_is_seen_spec (w : replay.ReplayWindow) (i : U64) :
 theorem replay_slide_spec (w : replay.ReplayWindow) (c : U64) :
     replay.ReplayWindow.impl.slide w c ⦃ w' =>
       (absWindow w' = if w.high_water.val < c.val then Replay.slide (absWindow w) c.val else absWindow w) ∧
-      w.high_water.val ≤ w'.high_water.val ∧
+      w'.high_water = (if w.high_water.val < c.val then c else w.high_water) ∧
       w'.epoch_floor = w.epoch_floor ⦄ := by
   unfold replay.ReplayWindow.impl.slide
-  by_cases hle : c ≤ w.high_water
+  by_cases hle : c > w.high_water
+  swap
   · have hnot : ¬ w.high_water.val < c.val := by scalar_tac
-    simp only [hle, hnot, ↓reduceIte, WP.spec_ok, le_refl, and_self]
+    simp only [hle, hnot, ↓reduceIte, WP.spec_ok, and_self]
   · have hgt : w.high_water.val < c.val := by scalar_tac
     simp only [hle, hgt, ↓reduceIte, lift, bind_ok, Replay.slide, absWindow]
     have hd : (core.num.U64.saturating_sub c w.high_water).val = c.val - w.high_water.val := by
@@ -202,7 +161,7 @@ theorem replay_slide_spec (w : replay.ReplayWindow) (c : U64) :
     · rename_i hge
       have hge' : 64 ≤ c.val - w.high_water.val := by simp [replay.WINDOW_WIDTH] at hge; scalar_tac
       simp only [WP.spec_ok, Replay.Window.mk.injEq, true_and]
-      refine ⟨?_, Nat.le_of_lt hgt, trivial⟩
+      refine ⟨?_, trivial⟩
       apply Vector.ext
       intro i hi
       simp only [Vector.getElem_ofFn]
@@ -214,9 +173,9 @@ theorem replay_slide_spec (w : replay.ReplayWindow) (c : U64) :
         simp [h0, this]
     · rename_i hlt
       have hlt' : (core.num.U64.saturating_sub c w.high_water).val < 64 := by simp [replay.WINDOW_WIDTH] at hlt; scalar_tac
-      simp only [bind_ok, lift, WP.spec_ok, Replay.Window.mk.injEq, true_and, UScalar.val_or,
+      simp only [WP.spec_ok, Replay.Window.mk.injEq, true_and, UScalar.val_or,
         wrapping_shl_u64_val _ _ hlt']
-      refine ⟨?_, Nat.le_of_lt hgt, trivial⟩
+      refine ⟨?_, trivial⟩
       apply Vector.ext
       intro i hi
       simp only [Vector.getElem_ofFn]
@@ -237,23 +196,26 @@ theorem replay_mark_spec (w : replay.ReplayWindow) (c : U64) :
         then Replay.mark (absWindow w) c.val else absWindow w) ∧
       w'.epoch_floor = w.epoch_floor ∧ w'.high_water = w.high_water ⦄ := by
   unfold replay.ReplayWindow.impl.mark
-  by_cases hlo : c < w.epoch_floor
+  by_cases hlo : w.epoch_floor ≤ c
+  swap
   · have hnot : ¬ (w.epoch_floor.val ≤ c.val ∧ c.val ≤ w.high_water.val) := by scalar_tac
     simp only [hlo, hnot, ↓reduceIte, WP.spec_ok, and_self]
-  · by_cases hhi : c > w.high_water
+  · by_cases hhi : c ≤ w.high_water
+    swap
     · have hnot : ¬ (w.epoch_floor.val ≤ c.val ∧ c.val ≤ w.high_water.val) := by scalar_tac
       simp only [hlo, hhi, hnot, ↓reduceIte, WP.spec_ok, and_self]
     · have hin : w.epoch_floor.val ≤ c.val ∧ c.val ≤ w.high_water.val := by constructor <;> scalar_tac
       simp only [hlo, hhi, hin, and_self, ↓reduceIte, lift, bind_ok]
       have hk : (core.num.U64.saturating_sub w.high_water c).val = w.high_water.val - c.val := by
         change (UScalar.saturating_sub w.high_water c).val = _; exact sat_sub_val w.high_water c
-      by_cases h2 : core.num.U64.saturating_sub w.high_water c ≥ replay.WINDOW_WIDTH
+      by_cases h2 : core.num.U64.saturating_sub w.high_water c < replay.WINDOW_WIDTH
+      swap
       · have hx : w.high_water.val - c.val ≥ 64 := by simp [replay.WINDOW_WIDTH] at h2; omega
         simp only [h2, ↓reduceIte, WP.spec_ok, Replay.mark, absWindow, Replay.Window.mk.injEq, true_and, and_true]
         apply Vector.ext
         intro i hi
-        simp [bit_ofFn, hi, show i ≠ w.high_water.val - c.val by omega]
-      · simp only [h2, ↓reduceIte, bind_ok, lift, WP.spec_ok, Replay.mark, absWindow, Replay.Window.mk.injEq, true_and, and_true]
+        simp [bit_ofFn, show i ≠ w.high_water.val - c.val by omega]
+      · simp only [h2, ↓reduceIte, WP.spec_ok, Replay.mark, absWindow, Replay.Window.mk.injEq, true_and, and_true]
         have hlt : (core.num.U64.saturating_sub w.high_water c).val < 64 := by simp [replay.WINDOW_WIDTH] at h2; omega
         apply Vector.ext
         intro i hi
@@ -391,122 +353,104 @@ theorem replay_evicted_spec (w : replay.ReplayWindow) (d : U64) :
 @[simp] theorem absWindow_floor (w : replay.ReplayWindow) : (absWindow w).floor = w.epoch_floor.val := rfl
 @[simp] theorem absWindow_high (w : replay.ReplayWindow) : (absWindow w).high = w.high_water.val := rfl
 
+/-- `judge` on one counter. Beyond the spec judgment: the floor never changes, `high` is either kept
+or becomes the counter, a refusal keeps `high`, and only a late topic changes a refused window. -/
 @[step]
-theorem replay_refuse_spec (w : replay.ReplayWindow) (cause : replay.ReplayRefusal) :
-    replay.refuse w cause ⦃ d => absDecision d = ⟨absWindow w, some (absRefusal cause), 0, false⟩ ∧ d.window = w ⦄ := by
-  simp [replay.refuse, absDecision]
-
-/-- The spec's refusal for an unseen in-window counter. -/
-def lateRefusal (r : Replay.Route) : Option Replay.Cause :=
-  if r = Replay.Route.topic then some Replay.Cause.lateTopic else none
-
-/-- The spec's judgment for an unseen in-window counter. -/
-def lateJudgment (r : Replay.Route) (w : Replay.Window) (c : Nat) : Replay.Judgment :=
-  { window := Replay.mark w c, refusal := lateRefusal r }
-
-@[step]
-theorem replay_judge_spec (w : replay.ReplayWindow) (route : replay.ReplayRoute) (c : U64) :
+theorem replay_judge_spec (w : replay.ReplayWindow) (route : replay.ReplayRoute) (c : stamp.SequenceCounter) :
     replay.ReplayWindow.impl.judge w route c
-      ⦃ d => absDecision d = Replay.judge (absRoute route) (absWindow w) c.val ∧
-        w.high_water.val ≤ d.window.high_water.val ∧
-        d.window.epoch_floor = w.epoch_floor ⦄ := by
+      ⦃ r w' => absJudgment r w' = Replay.judge (absRoute route) (absWindow w) c.raw.val ∧
+        w'.epoch_floor = w.epoch_floor ∧
+        w'.high_water = (if w.high_water.val < c.raw.val then c.raw else w.high_water) ∧
+        (∀ e, r = .Err e → w'.high_water = w.high_water ∧ (e ≠ .LateTopic → w' = w)) ⦄ := by
   unfold replay.ReplayWindow.impl.judge Replay.judge
   have hW : replay.WINDOW_WIDTH.val = 64 := by simp [replay.WINDOW_WIDTH]
-  by_cases h1 : c > w.high_water
-  · have h1' : c.val > w.high_water.val := by scalar_tac
-    simp only [show (c > w.high_water) = True from eq_true h1, ↓reduceIte, absWindow_high, h1', lift, bind_ok]
-    have hd : (core.num.U64.saturating_sub c w.high_water).val = c.val - w.high_water.val := by
-      change (UScalar.saturating_sub _ _).val = _; exact sat_sub_val c w.high_water
-    have hb : (core.num.U64.saturating_sub (core.num.U64.saturating_sub c w.high_water) replay.WINDOW_WIDTH).val =
-        (c.val - w.high_water.val) - 64 := by
+  by_cases h1 : c.raw > w.high_water
+  · have h1' : c.raw.val > w.high_water.val := by scalar_tac
+    simp only [show (c.raw > w.high_water) = True from eq_true h1, ↓reduceIte, absWindow_high, h1', lift, bind_ok]
+    have hd : (core.num.U64.saturating_sub c.raw w.high_water).val = c.raw.val - w.high_water.val := by
+      change (UScalar.saturating_sub _ _).val = _; exact sat_sub_val c.raw w.high_water
+    have hb : (core.num.U64.saturating_sub (core.num.U64.saturating_sub c.raw w.high_water) replay.WINDOW_WIDTH).val =
+        (c.raw.val - w.high_water.val) - 64 := by
       change (UScalar.saturating_sub _ _).val = _; rw [sat_sub_val, hd, hW]
     step as ⟨ev, hev, hev64⟩
-    have hlost : (core.num.U64.saturating_add ev (core.num.U64.saturating_sub (core.num.U64.saturating_sub c w.high_water) replay.WINDOW_WIDTH)).val =
-        ev.val + ((c.val - w.high_water.val) - 64) := by
+    have hlost : (core.num.U64.saturating_add ev (core.num.U64.saturating_sub (core.num.U64.saturating_sub c.raw w.high_water) replay.WINDOW_WIDTH)).val =
+        ev.val + ((c.raw.val - w.high_water.val) - 64) := by
       change (UScalar.saturating_add _ _).val = _
-      have hle_max : ev.val + (core.num.U64.saturating_sub (core.num.U64.saturating_sub c w.high_water) replay.WINDOW_WIDTH).val ≤ UScalar.max UScalarTy.U64 := by
+      have hle_max : ev.val + (core.num.U64.saturating_sub (core.num.U64.saturating_sub c.raw w.high_water) replay.WINDOW_WIDTH).val ≤ UScalar.max UScalarTy.U64 := by
         rw [hb]; scalar_tac
       rw [sat_add_val_of_le ev _ hle_max, hb]
-    step as ⟨w1, hw1, hmono, hfl⟩
-    simp only [h1', ↓reduceIte] at hw1
-    simp only [absDecision, Option.map_none, Replay.Judgment.mk.injEq, hw1, true_and]
-    refine ⟨⟨by rw [hlost, hev, hd], ?_⟩, hmono, hfl⟩
+    step as ⟨w1, hw1, hhi, hfl⟩
+    simp only [h1', ↓reduceIte] at hw1 hhi
+    simp only [absJudgment, Replay.Judgment.mk.injEq, hw1, true_and]
+    refine ⟨⟨by rw [hlost, hev, hd], ?_⟩, hfl, by rw [hhi], by simp⟩
     apply decide_eq_decide.mpr
     constructor <;> intro h <;> scalar_tac
-  · have h1' : ¬ c.val > w.high_water.val := by scalar_tac
-    simp only [show (c > w.high_water) = False from eq_false h1, ↓reduceIte, absWindow_high, absWindow_floor, h1']
-    by_cases h2 : c < w.epoch_floor
-    · have h2' : c.val < w.epoch_floor.val := by scalar_tac
-      simp only [show (c < w.epoch_floor) = True from eq_true h2, ↓reduceIte, h2']
-      step as ⟨d, hd, hdw⟩; simp [hd, hdw, absRefusal]
-    · have h2' : ¬ c.val < w.epoch_floor.val := by scalar_tac
-      simp only [show (c < w.epoch_floor) = False from eq_false h2, ↓reduceIte, h2', lift, bind_ok]
-      have hk : (core.num.U64.saturating_sub w.high_water c).val = w.high_water.val - c.val := by
-        change (UScalar.saturating_sub _ _).val = _; exact sat_sub_val w.high_water c
-      by_cases h3 : core.num.U64.saturating_sub w.high_water c ≥ replay.WINDOW_WIDTH
-      · have h3' : w.high_water.val - c.val ≥ 64 := by scalar_tac
-        simp only [show (core.num.U64.saturating_sub w.high_water c ≥ replay.WINDOW_WIDTH) = True from eq_true h3,
-          ↓reduceIte, h3']
-        step as ⟨d, hd, hdw⟩; simp [hd, hdw, absRefusal]
-      · have h3' : ¬ w.high_water.val - c.val ≥ 64 := by scalar_tac
-        simp only [show (core.num.U64.saturating_sub w.high_water c ≥ replay.WINDOW_WIDTH) = False from eq_false h3,
+  · have h1' : ¬ c.raw.val > w.high_water.val := by scalar_tac
+    have h1'' : ¬ w.high_water.val < c.raw.val := h1'
+    simp only [show (c.raw > w.high_water) = False from eq_false h1, ↓reduceIte, absWindow_high, absWindow_floor, h1']
+    by_cases h2 : c.raw < w.epoch_floor
+    · have h2' : c.raw.val < w.epoch_floor.val := by scalar_tac
+      simp [show (c.raw < w.epoch_floor) = True from eq_true h2, h2', absJudgment, absRefusal]
+    · have h2' : ¬ c.raw.val < w.epoch_floor.val := by scalar_tac
+      simp only [show (c.raw < w.epoch_floor) = False from eq_false h2, ↓reduceIte, h2', lift, bind_ok]
+      have hk : (core.num.U64.saturating_sub w.high_water c.raw).val = w.high_water.val - c.raw.val := by
+        change (UScalar.saturating_sub _ _).val = _; exact sat_sub_val w.high_water c.raw
+      by_cases h3 : core.num.U64.saturating_sub w.high_water c.raw ≥ replay.WINDOW_WIDTH
+      · have h3' : w.high_water.val - c.raw.val ≥ 64 := by scalar_tac
+        simp [show (core.num.U64.saturating_sub w.high_water c.raw ≥ replay.WINDOW_WIDTH) = True from eq_true h3,
+          h3', absJudgment, absRefusal]
+      · have h3' : ¬ w.high_water.val - c.raw.val ≥ 64 := by scalar_tac
+        simp only [show (core.num.U64.saturating_sub w.high_water c.raw ≥ replay.WINDOW_WIDTH) = False from eq_false h3,
           ↓reduceIte, h3']
         step as ⟨b, hb⟩
         rw [hk] at hb
         simp only [← hb]
         cases b with
-        | true =>
-          simp only [↓reduceIte]
-          step as ⟨d, hd, hdw⟩; simp [hd, hdw, absRefusal]
+        | true => simp [absJudgment, absRefusal]
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          have hin : w.epoch_floor.val ≤ c.val ∧ c.val ≤ w.high_water.val := by omega
-          have hcases : ∀ r : Option replay.ReplayRefusal,
-              r.map absRefusal = lateRefusal (absRoute route) →
-              (do let w1 ← replay.ReplayWindow.impl.mark w c
-                  ok ({ window := w1, refusal := r, lost := 0#u64, gap := false } : replay.ReplayDecision))
-                ⦃ j => absDecision j = lateJudgment (absRoute route) (absWindow w) c.val ∧
-                  w.high_water.val ≤ j.window.high_water.val ∧
-                  j.window.epoch_floor = w.epoch_floor ⦄ := by
-            intro r hr
-            step as ⟨w1, hw1, hfl, hhi⟩
-            simp only [hin, and_self, ↓reduceIte] at hw1
-            simp [absDecision, hw1, hr, lateJudgment, hfl, hhi]
+          have hin : w.epoch_floor.val ≤ c.raw.val ∧ c.raw.val ≤ w.high_water.val := by omega
+          step as ⟨w1, hw1, hfl, hhi⟩
+          simp only [hin, and_self, ↓reduceIte] at hw1
           cases route with
-          | Topic =>
-            have := hcases (some .LateTopic) (by simp [absRoute, absRefusal, lateRefusal])
-            simp only [bind_ok]
-            exact this
-          | Request =>
-            have := hcases none (by simp [absRoute, lateRefusal])
-            simp only [bind_ok]
-            exact this
+          | Topic => simp [absJudgment, hw1, absRoute, absRefusal, hfl, hhi]
+          | Request => simp [absJudgment, hw1, absRoute, hfl, hhi]
+
+/-- The window invariant survives every judgment of a 48-bit counter. -/
+theorem replay_judge_wf (w w' : replay.ReplayWindow) (c : stamp.SequenceCounter)
+    (hw : WindowWF w) (hc : CounterWF c) (hf : w'.epoch_floor = w.epoch_floor)
+    (hh : w'.high_water = (if w.high_water.val < c.raw.val then c.raw else w.high_water)) : WindowWF w' := by
+  obtain ⟨h1, h2⟩ := hw
+  unfold CounterWF at hc
+  unfold WindowWF
+  rw [hf, hh]
+  split <;> constructor <;> omega
 
 @[step]
-theorem replay_is_missing_spec (w : replay.ReplayWindow) (c : U64) :
+theorem replay_is_missing_spec (w : replay.ReplayWindow) (c : stamp.SequenceCounter) :
     replay.ReplayWindow.impl.is_missing w c ⦃ b =>
-      b = decide (w.epoch_floor.val ≤ c.val ∧ c.val ≤ w.high_water.val ∧
-        w.high_water.val - c.val < 64 ∧ !Replay.bit (absWindow w) (w.high_water.val - c.val)) ⦄ := by
+      b = decide (w.epoch_floor.val ≤ c.raw.val ∧ c.raw.val ≤ w.high_water.val ∧
+        w.high_water.val - c.raw.val < 64 ∧ !Replay.bit (absWindow w) (w.high_water.val - c.raw.val)) ⦄ := by
   unfold replay.ReplayWindow.impl.is_missing
   have hW : replay.WINDOW_WIDTH.val = 64 := by simp [replay.WINDOW_WIDTH]
-  have hk : (core.num.U64.saturating_sub w.high_water c).val = w.high_water.val - c.val := by
-    change (UScalar.saturating_sub _ _).val = _; exact sat_sub_val w.high_water c
+  have hk : (core.num.U64.saturating_sub w.high_water c.raw).val = w.high_water.val - c.raw.val := by
+    change (UScalar.saturating_sub _ _).val = _; exact sat_sub_val w.high_water c.raw
   split
   · split
     · simp only [lift, bind_ok]
       split
       · step as ⟨seen, hseen⟩
         rw [hk] at hseen
-        simp only [hseen, Bool.not_eq_true', WP.spec_ok]
-        have hf : w.epoch_floor.val ≤ c.val := by scalar_tac
-        have hh : c.val ≤ w.high_water.val := by scalar_tac
-        have hd : w.high_water.val - c.val < 64 := by scalar_tac
-        cases h : Replay.bit (absWindow w) (w.high_water.val - c.val) <;> simp [hf, hh, hd, h]
-      · have : ¬ w.high_water.val - c.val < 64 := by scalar_tac
+        simp only [hseen, Bool.not_eq_true']
+        have hf : w.epoch_floor.val ≤ c.raw.val := by scalar_tac
+        have hh : c.raw.val ≤ w.high_water.val := by scalar_tac
+        have hd : w.high_water.val - c.raw.val < 64 := by scalar_tac
+        cases h : Replay.bit (absWindow w) (w.high_water.val - c.raw.val) <;> simp [hf, hh, hd]
+      · have : ¬ w.high_water.val - c.raw.val < 64 := by scalar_tac
         simp [this]
-    · have : ¬ c.val ≤ w.high_water.val := by scalar_tac
+    · have : ¬ c.raw.val ≤ w.high_water.val := by scalar_tac
       simp [this]
-  · have : ¬ w.epoch_floor.val ≤ c.val := by scalar_tac
+  · have : ¬ w.epoch_floor.val ≤ c.raw.val := by scalar_tac
     simp [this]
 
 @[step]
@@ -516,10 +460,10 @@ theorem replay_pending_holes_spec (w : replay.ReplayWindow) :
   step as ⟨n, hn, _⟩
   simpa [replay.WINDOW_WIDTH] using hn
 
-theorem apply_history_loop_spec (route : replay.ReplayRoute) (xs : Slice U64) :
+theorem apply_history_loop_spec (route : replay.ReplayRoute) (xs : Slice stamp.SequenceCounter) :
     ∀ (k : Nat) (i : Usize) (w : replay.ReplayWindow), xs.val.length - i.val = k →
-      replay.ReplayWindow.impl.apply_history_loop i route xs w
-        ⦃ w' => absWindow w' = Replay.history (absRoute route) (absWindow w) ((xs.val.drop i.val).map UScalar.val) ∧
+      replay.ReplayWindow.impl.apply_history_loop i w route xs
+        ⦃ w' => absWindow w' = Replay.history (absRoute route) (absWindow w) ((xs.val.drop i.val).map fun c => c.raw.val) ∧
           w.high_water.val ≤ w'.high_water.val ∧
           w'.epoch_floor = w.epoch_floor ⦄
   | 0, i, w, hk => by
@@ -532,10 +476,14 @@ theorem apply_history_loop_spec (route : replay.ReplayRoute) (xs : Slice U64) :
     rw [replay.ReplayWindow.impl.apply_history_loop, loop.eq_1]
     simp only [replay.ReplayWindow.impl.apply_history_loop.body, core.slice.Slice.get,
       core.slice.index.Usize.get, Slice.getElem?_Usize_eq, List.getElem?_eq_getElem hi, bind_ok]
-    step as ⟨d, hd, hmono1, hfl1⟩
+    step as ⟨p, hd, hfl1, hhi1, _⟩
+    obtain ⟨r, w1⟩ := p
+    dsimp only at hd hfl1 hhi1
+    have hmono1 : w.high_water.val ≤ w1.high_water.val := by rw [hhi1]; split <;> omega
     simp only [lift, bind_ok]
+    simp only [Std.uncurry, bind_ok]
     have hn := usize_succ i xs.val.length hi (slice_len_le_max xs)
-    have ih := apply_history_loop_spec route xs k (core.num.Usize.saturating_add i 1#usize) d.window (by omega)
+    have ih := apply_history_loop_spec route xs k (core.num.Usize.saturating_add i 1#usize) w1 (by omega)
     rw [hn] at ih
     simp only [replay.ReplayWindow.impl.apply_history_loop, replay.ReplayWindow.impl.apply_history_loop.body,
       core.slice.Slice.get, core.slice.index.Usize.get,
@@ -546,15 +494,14 @@ theorem apply_history_loop_spec (route : replay.ReplayRoute) (xs : Slice U64) :
     rw [hw', List.drop_eq_getElem_cons hi, List.map_cons]
     unfold Replay.history
     rw [List.foldl_cons]
-    have hwin : absWindow d.window = (Replay.judge (absRoute route) (absWindow w) (xs.val[i.val]).val).window := by
-      have := congrArg Replay.Judgment.window hd
-      exact this
+    have hwin : absWindow w1 = (Replay.judge (absRoute route) (absWindow w) (xs.val[i.val]).raw.val).window := by
+      rw [← hd]; cases r <;> rfl
     rw [hwin]
 
 @[step]
-theorem replay_apply_history_spec (w : replay.ReplayWindow) (route : replay.ReplayRoute) (xs : Slice U64) :
+theorem replay_apply_history_spec (w : replay.ReplayWindow) (route : replay.ReplayRoute) (xs : Slice stamp.SequenceCounter) :
     replay.ReplayWindow.impl.apply_history w route xs
-      ⦃ w' => absWindow w' = Replay.history (absRoute route) (absWindow w) (xs.val.map UScalar.val) ∧
+      ⦃ w' => absWindow w' = Replay.history (absRoute route) (absWindow w) (xs.val.map fun c => c.raw.val) ∧
         w.high_water.val ≤ w'.high_water.val ∧
         w'.epoch_floor = w.epoch_floor ⦄ := by
   simpa using apply_history_loop_spec route xs xs.val.length 0#usize w (by simp)

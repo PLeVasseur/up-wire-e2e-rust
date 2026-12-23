@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! check-target-elf probe for up-wire-e2e C2: opaque inputs keep every public operation of
-//! `checksum`, `data_id`, `replay` and `profile1` (and every derived `Clone`) in the linked image.
-//!
-//! Results are observed as scalars (`black_box` of a `u8`/`u32`/`u64`/`bool`, or an inlined XOR
-//! fold over bytes), never by escaping a whole aggregate, so the probe itself adds no `memcpy`.
+#![forbid(unsafe_code)]
+//! Opaque inputs exercise public operations and explicit Clone calls.
+//! Observations include scalars, byte folds, fixed arrays, tuples and Options.
+//! Consult the linked ELF audit for emitted instructions, calls and stack use.
 
 use core::hint::black_box;
-use up_wire_e2e::checksum::{sha256, Crc64Block, Crc64Xz};
-use up_wire_e2e::data_id::{CanonicalEndpoint, DataId, DataIdTuple, EncodedEndpoint};
-use up_wire_e2e::profile1::{
-    E2eError, E2eProfile1, FrameKind, ProtectedHeader, ReplyDescriptor, ReplyExpectation,
+use up_core::{UCode, UStatusCode};
+use up_wire_e2e::{
+    sha256, AdmitError, CanonicalEndpoint, CoveredFrame, Crc64Block, Crc64Xz, DataId, DataIdError,
+    DataIdTuple, E2eError, E2eProfile1, EchoError, EncodedEndpoint, EndpointError, FrameKind,
+    Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute,
+    ReplayWindow, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields, RouteResources,
+    SequenceCounter, SequenceStamp, SlotExpectation, StartMillis, VerifiedPayload,
 };
-use up_wire_e2e::replay::{ReplayDecision, ReplayRefusal, ReplayRoute, ReplayWindow, SequenceStamp};
 
 #[inline(always)]
 fn fold(bytes: &[u8]) -> u8 {
@@ -23,28 +24,56 @@ fn fold(bytes: &[u8]) -> u8 {
 }
 
 #[inline(always)]
-fn ep<'a>(authority: &'a [u8], ids: &[u64; 5], resource_id: u64) -> CanonicalEndpoint<'a> {
-    CanonicalEndpoint { authority, type_id: ids[0], instance_id: ids[1], major_version: ids[2], resource_id }
+fn ep<'a>(authority: &'a [u8], ids: &[u16; 5], resource_id: u16) -> CanonicalEndpoint<'a> {
+    CanonicalEndpoint { authority, type_id: ids[0], instance_id: ids[1], major_version: ids[2] as u8, resource_id }
 }
 
 #[inline(always)]
-fn see_id(id: Option<DataId>) {
-    black_box(id.map(|d| u32::from_be_bytes(d.to_big_endian())));
-}
-
-#[inline(always)]
-fn see_endpoint(e: Option<EncodedEndpoint<'_>>) {
-    if let Some(e) = e {
-        black_box(e.authority_len());
-        black_box(fold(e.authority_bytes()));
-        black_box(fold(&e.field_octets()));
+fn see_id(id: Result<DataId, DataIdError>) {
+    match id {
+        Ok(d) => {
+            black_box(u32::from_be_bytes(d.to_big_endian()));
+        }
+        Err(e) => see_data_id_error(&e),
     }
 }
 
 #[inline(always)]
-fn see_tuple(t: &Option<DataIdTuple<'_>>) {
-    if let Some(t) = t {
-        black_box(t.kind_tag());
+fn see_data_id_error(e: &DataIdError) {
+    let owned: DataIdError = <DataIdError as Clone>::clone(black_box(e));
+    black_box(match owned {
+        DataIdError::UnknownKind => 0u8,
+        DataIdError::Source(EndpointError::AuthorityTooLong) => 1,
+        DataIdError::Sink(_) => 2,
+        _ => 3,
+    });
+}
+
+#[inline(always)]
+fn see_echo_error(e: &EchoError) {
+    let owned: EchoError = <EchoError as Clone>::clone(black_box(e));
+    black_box(match owned {
+        EchoError::NotAResponse => 0u8,
+        EchoError::ClientMismatch => 1,
+        EchoError::StampMismatch => 2,
+        EchoError::StatusMismatch => 3,
+    });
+}
+
+#[inline(always)]
+fn see_endpoint(e: EncodedEndpoint<'_>) {
+    black_box(e.authority_len());
+    black_box(fold(e.authority_bytes()));
+    black_box(fold(&e.field_octets()));
+}
+
+#[inline(always)]
+fn see_tuple(t: &Result<DataIdTuple<'_>, DataIdError>) {
+    match t {
+        Ok(t) => {
+            black_box(t.kind_tag());
+        }
+        Err(e) => see_data_id_error(e),
     }
 }
 
@@ -60,20 +89,17 @@ fn see_error(e: E2eError) {
 
 /// Out of line, so the materialized tuple is this frame's only 296-byte buffer.
 #[inline(never)]
-fn see_materialized(t: &Option<DataIdTuple<'_>>) -> u8 {
+fn see_materialized(t: &Result<DataIdTuple<'_>, DataIdError>) -> u8 {
     match t {
-        Some(t) => {
-            let bytes = t.materialize();
-            fold(&bytes.0) ^ (bytes.1 as u8)
-        }
-        None => 0,
+        Ok(t) => fold(t.materialize().as_bytes()),
+        Err(_) => 0,
     }
 }
 
 #[inline(always)]
 fn see_stamp(s: SequenceStamp) {
-    black_box(s.counter);
-    black_box(s.incarnation as u64);
+    black_box(s.counter.get());
+    black_box(s.incarnation.get() as u64);
 }
 
 #[inline(always)]
@@ -94,10 +120,31 @@ fn see_header(r: &Result<ProtectedHeader, E2eError>) {
     }
 }
 
+#[inline(always)]
+fn see_verified(v: VerifiedPayload<'_>, call: &ReplyExpectation) {
+    black_box(fold(v.payload()));
+    black_box(matches!(v.frame_kind(), FrameKind::Topic));
+    black_box(v.data_id().to_big_endian());
+    see_stamp(v.stamp());
+    if let Some(outcome) = v.reply_outcome() {
+        let row = outcome.to_fields();
+        black_box((row.result, row.status, row.refusal));
+    }
+    match v.check_echo(call) {
+        Ok(()) => {
+            black_box(true);
+        }
+        Err(e) => {
+            black_box(false);
+            see_echo_error(&e);
+        }
+    }
+}
+
 /// Out of line, so the sealed header is built directly in this frame's only `Result`.
 #[inline(never)]
-fn see_origin(id: DataId, counter: u64, start_ms: u64, entropy: u32, is_req: bool, payload: &[u8]) {
-    see_header(&E2eProfile1::protect_origin(id, counter, start_ms, entropy, is_req, payload));
+fn see_origin(kind: OriginKind, id: DataId, stamp: SequenceStamp, payload: &[u8]) {
+    see_header(&E2eProfile1::protect_origin(kind, id, stamp, payload));
 }
 
 /// Out of line, like [`see_origin`].
@@ -106,7 +153,7 @@ fn see_reply(reply: &ReplyDescriptor, payload: &[u8]) {
     see_header(&E2eProfile1::protect_reply(reply, payload));
 }
 
-#[no_mangle]
+#[inline(never)]
 pub fn audit_checksum(head: &[u8], tail: &[u8], v64: u64) {
     let c = Crc64Xz::initial().clone().update(head).update(tail);
     black_box(Crc64Xz::step_bit(v64));
@@ -124,69 +171,130 @@ pub fn audit_checksum(head: &[u8], tail: &[u8], v64: u64) {
     black_box(fold(&sha256(head)));
 }
 
-#[no_mangle]
-pub fn audit_data_id(auth: &[u8], sink_auth: &[u8], ids: &[u64; 5], kind_tag: u8, has_sink: bool) {
+#[inline(never)]
+pub fn audit_data_id(auth: &[u8], sink_auth: &[u8], ids: &[u16; 5], kind_tag: u8, has_sink: bool) {
     let (resource, route) = (ids[3], ids[4]);
-    see_endpoint(ep(auth, ids, black_box(resource)).clone().encode_bytes().map(|e| e.clone()));
-    let sink = if has_sink { Some(ep(sink_auth, ids, black_box(route))) } else { None };
-    let sink_res = if has_sink { Some(route) } else { None };
+    let source = ep(auth, ids, black_box(resource));
+    let dest = ep(sink_auth, ids, black_box(route));
+    match source.clone().encode_bytes() {
+        Ok(e) => see_endpoint(e.clone()),
+        Err(e) => {
+            black_box(matches!(e.clone(), EndpointError::ReservedType));
+        }
+    }
+    let resources = RouteResources { source: resource, route, sink: if has_sink { Some(route) } else { None } };
     black_box(DataIdTuple::is_topic_resource(resource));
     black_box(DataIdTuple::is_method_resource(resource));
-    black_box(DataIdTuple::is_valid_wire_resource_domain(kind_tag, resource, route, sink_res));
-    see_id(DataId::derive_publish(ep(auth, ids, black_box(resource)), route));
-    see_id(DataId::derive_request(ep(auth, ids, black_box(resource)), route, ep(sink_auth, ids, black_box(route))));
-    see_id(DataId::derive_response(ep(auth, ids, black_box(resource)), route));
-    see_id(DataId::derive_notification(ep(auth, ids, black_box(resource)), route, ep(sink_auth, ids, black_box(route))));
-    see_id(DataId::derive_from_wire_tag(kind_tag, ep(auth, ids, black_box(resource)), route, sink));
-    see_tuple(&DataIdTuple::for_publish(ep(auth, ids, black_box(resource)), route));
-    see_tuple(&DataIdTuple::for_request(ep(auth, ids, black_box(resource)), route, ep(sink_auth, ids, black_box(route))));
-    see_tuple(&DataIdTuple::for_response(ep(auth, ids, black_box(resource)), route));
-    see_tuple(&DataIdTuple::for_notification(ep(auth, ids, black_box(resource)), route, ep(sink_auth, ids, black_box(route))));
-    let sink = if has_sink { Some(ep(sink_auth, ids, black_box(route))) } else { None };
+    black_box(DataIdTuple::check_wire_resources(kind_tag, resources.clone()).is_ok());
+    see_id(DataId::derive_publish(source, route));
+    see_id(DataId::derive_request(source, route, dest));
+    see_id(DataId::derive_response(source, route));
+    see_id(DataId::derive_notification(source, route, dest));
+    let sink = if has_sink { Some(dest) } else { None };
+    see_id(DataId::derive_from_wire_tag(kind_tag, source, route, sink));
+    see_tuple(&DataIdTuple::for_publish(source, route));
+    see_tuple(&DataIdTuple::for_request(source, route, dest));
+    see_tuple(&DataIdTuple::for_response(source, route));
+    see_tuple(&DataIdTuple::for_notification(source, route, dest));
     // `derive_id` itself is reached through the in-crate `derive_*` entry points above.
-    let tuple = DataIdTuple::from_wire_tag(kind_tag, ep(auth, ids, black_box(resource)), route, sink);
-    if let Some(t) = &tuple {
+    let tuple = DataIdTuple::from_wire_tag(kind_tag, source, route, sink);
+    if let Ok(t) = &tuple {
         black_box(t.clone().kind_tag());
         black_box(t.kind_tag());
-        see_endpoint(Some(t.sender()));
+        see_endpoint(t.sender());
         black_box(fold(&t.route_octets()));
-        see_endpoint(t.sink());
+        if let Some(s) = t.sink() {
+            see_endpoint(s);
+        }
     }
     black_box(see_materialized(&tuple));
     let digest = sha256(auth);
-    see_id(Some(DataId::new(route as u32)));
-    see_id(Some(DataId::from_digest(&digest)));
+    see_id(Ok(DataId::new(u32::from(route)).clone()));
+    see_id(Ok(DataId::from_digest(&digest)));
 }
 
-#[no_mangle]
-pub fn audit_replay(floor_start: u64, counter: u64, start_ms: u64, entropy: u32, is_req: bool, history: &[u64]) {
+/// A checked stamp from raw numbers, reaching both ways to build an incarnation.
+#[inline(always)]
+fn stamp_of(counter: u64, start_ms: u64, entropy: u32) -> Option<SequenceStamp> {
+    let Ok(counter) = SequenceCounter::new(counter) else {
+        return None;
+    };
+    let Ok(start) = StartMillis::new(start_ms) else {
+        return None;
+    };
+    black_box(start.clone().get());
+    let packed = Incarnation::from_start(start, entropy);
+    let Ok(checked) = Incarnation::new(packed.get()) else {
+        return None;
+    };
+    Some(SequenceStamp::new(counter.clone(), checked.clone()).clone())
+}
+
+#[inline(never)]
+pub fn audit_replay(start: u64, nums: &[u64; 2], is_req: bool, history: &[SequenceCounter]) {
     let route = if is_req { ReplayRoute::Request } else { ReplayRoute::Topic }.clone();
-    let stamp = SequenceStamp::new(counter, start_ms as u128).clone();
-    black_box(stamp.is_wire_valid());
-    if let Some(s) = SequenceStamp::from_parts(counter, start_ms, entropy) {
-        see_stamp(s);
+    for refusal in [black_box(ReplayRefusal::Stale), black_box(ReplayRefusal::LateTopic)] {
+        black_box(refusal.clone().refusal_kind().map(|k| k.clone().wire_code()));
     }
-    black_box(black_box(ReplayRefusal::Stale).clone().wire_code());
-    black_box(black_box(ReplayRefusal::LateTopic).wire_code());
-    let w = ReplayWindow::start(floor_start).clone();
-    black_box(w.floor());
-    black_box(w.high());
+    let (Ok(start), Ok(counter)) = (SequenceCounter::new(start), SequenceCounter::new(nums[0])) else {
+        return;
+    };
+    let mut w = ReplayWindow::start(start);
+    black_box(w.floor().get());
+    black_box(w.high().get());
     black_box(w.seen_mask());
-    black_box(w.is_seen(counter));
-    black_box(w.evicted(counter));
+    black_box(w.is_seen(nums[1]));
+    black_box(w.evicted(nums[1]));
     black_box(w.is_missing(counter));
     black_box(w.pending_holes());
-    let dec: ReplayDecision = w.judge(route, counter).clone();
-    black_box(dec.window.high() ^ dec.lost ^ u64::from(dec.gap));
-    black_box(dec.refusal.map(|why| why.wire_code()));
-    let after = w.apply_history(route, history);
-    black_box(after.floor() ^ after.high() ^ after.seen_mask());
+    match w.judge(route, counter) {
+        Ok(d) => {
+            black_box(d.clone().lost ^ u64::from(d.gap));
+        }
+        Err(e) => {
+            black_box(matches!(e, ReplayRefusal::LateTopic));
+        }
+    }
+    w.apply_history(route, history);
+    black_box(w.floor().get() ^ w.high().get() ^ w.seen_mask());
 }
 
-#[no_mangle]
+/// The receiver's combined path: verify, then judge.
+#[inline(never)]
+pub fn audit_admit(frame: &[u8], declared: &[DataId], id: u32, start: u64, is_req: bool, call: &ReplyExpectation) {
+    let Ok(start) = SequenceCounter::new(start) else {
+        return;
+    };
+    let route = if is_req { ReplayRoute::Request } else { ReplayRoute::Topic };
+    let slot = SlotExpectation {
+        route,
+        incarnation: call.sent_stamp.incarnation,
+        source_id: DataId::new(id),
+        declared,
+    };
+    let mut w = ReplayWindow::start(start);
+    match w.admit(slot.clone(), frame) {
+        Ok(a) => {
+            let a = a.clone();
+            black_box(a.delivery().lost);
+            black_box(fold(a.payload()));
+            see_verified(a.verified().clone(), call);
+        }
+        Err(e) => {
+            black_box(match e.clone() {
+                AdmitError::Frame(_) => 0u8,
+                AdmitError::OtherIncarnation(_) => 1,
+                AdmitError::Replay(_) => 2,
+            });
+        }
+    }
+    black_box(w.high().get() ^ w.seen_mask());
+}
+
+#[inline(never)]
 pub fn audit_profile1(frame: &[u8], payload: &[u8], declared: &[DataId], nums: &[u64; 4], codes: &[u16; 4], sel: u8) {
     let [id_raw, counter, start_ms, entropy] = *nums;
-    let [result_code, status_code, refusal_code, outer] = *codes;
+    let [result, status, refusal, outer] = *codes;
     let kind = if sel == 0 {
         FrameKind::Topic
     } else if sel == 1 {
@@ -201,56 +309,71 @@ pub fn audit_profile1(frame: &[u8], payload: &[u8], declared: &[DataId], nums: &
     black_box(kind.header_size());
     black_box(kind.crc_offset());
     black_box(E2eProfile1::stored_crc(kind, frame));
-    see_stamp(E2eProfile1::extract_stamp(frame));
-    black_box(E2eProfile1::is_valid_response_tuple(
-        u128::from(result_code),
-        u128::from(status_code),
-        u128::from(refusal_code),
-    ));
-    if let Err(e) = E2eProfile1::check_response_fields(result_code as u8, status_code, refusal_code as u8) {
-        see_error(e);
+    if let Some(s) = E2eProfile1::extract_stamp(frame) {
+        see_stamp(s);
     }
-    black_box(E2eProfile1::check_method_fields(kind, frame));
-    black_box(E2eProfile1::check_integrity(kind, frame, payload, true));
+    black_box(E2eProfile1::check_integrity(kind, CoveredFrame { frame, payload }.clone()).is_ok());
     if let Err(e) = E2eProfile1::classify_id(id, declared, id) {
         see_error(e);
     }
+    black_box(RefusalKind::from_wire_code(refusal as u8).map(RefusalKind::wire_code));
+    let row = ResponseFields { result: result as u8, status, refusal: refusal as u8 }.clone();
+    let outcome = match row.decode() {
+        Ok(outcome) => outcome.clone(),
+        Err(e) => {
+            see_error(e);
+            ReplyOutcome::Value
+        }
+    };
+    let Some(sent_stamp) = stamp_of(counter, start_ms, entropy as u32) else {
+        return;
+    };
+    let call = ReplyExpectation {
+        client_id: id,
+        sent_stamp,
+        outer_commstatus: UStatusCode::from_raw(i32::from(outer as i16)),
+    }
+    .clone();
     match E2eProfile1::verify_serialized(kind, id, declared, frame) {
-        Ok(s) => see_stamp(s),
+        Ok(v) => see_verified(v, &call),
         Err(e) => see_error(e),
     }
-    let exp = ReplyExpectation {
-        client_id: id,
-        sent_stamp: SequenceStamp::new(counter, start_ms as u128),
-        outer_commstatus: i32::from(outer as i16),
-    }
-    .clone();
-    black_box(E2eProfile1::echoes_request(&exp, frame));
-    see_origin(id, counter, start_ms, entropy as u32, sel == 1, payload);
-    let reply = ReplyDescriptor {
-        server_id: id,
-        client_id: id,
-        sent_stamp: SequenceStamp::new(counter, start_ms as u128),
-        result_code: result_code as u8,
-        status_code,
-        refusal_code: refusal_code as u8,
-    }
-    .clone();
+    let origin = if sel == 1 { OriginKind::Request } else { OriginKind::Topic }.clone();
+    see_origin(origin, id, sent_stamp, payload);
+    let reply = ReplyDescriptor { server_id: id, client_id: id, sent_stamp, outcome }.clone();
     see_reply(&reply, payload);
 }
 
-/// Entry driven by the harness runtime; `black_box` keeps every probe live.
+/// Entry driven by the harness runtime; opaque inputs exercise public operations and explicit
+/// Clone calls.
 pub fn uvh_audit_entry() {
+    see_data_id_error(black_box(&DataIdError::Source(EndpointError::AuthorityTooLong)));
+    see_echo_error(black_box(&EchoError::StatusMismatch));
     let head: &[u8] = black_box(b"1234");
     let tail: &[u8] = black_box(b"56789");
     audit_checksum(head, tail, black_box(0x0123_4567_89ab_cdef));
-    let ids: &[u64; 5] = black_box(&[1, 2, 3, 0x8001, 0]);
+    let ids: &[u16; 5] = black_box(&[1, 2, 3, 0x8001, 0]);
     audit_data_id(head, tail, ids, black_box(0), black_box(false));
-    let history: &[u64] = black_box(&[3, 5, 4, 70]);
-    audit_replay(black_box(1), black_box(2), black_box(3), black_box(4), black_box(true), history);
+    let (Ok(c3), Ok(c5), Ok(c70), Some(sent_stamp)) = (
+        SequenceCounter::new(3),
+        SequenceCounter::new(5),
+        SequenceCounter::new(70),
+        stamp_of(black_box(3), black_box(4), black_box(5)),
+    ) else {
+        return;
+    };
+    let counters = [c3, c5, c70];
+    let history: &[SequenceCounter] = black_box(&counters);
+    audit_replay(black_box(1), black_box(&[2, 3]), black_box(true), history);
     let frame: &[u8] = black_box(&[0u8; 48]);
     let ids = [DataId::new(7), DataId::new(9)];
     let declared: &[DataId] = black_box(&ids);
+    let call = ReplyExpectation {
+        client_id: DataId::new(7),
+        sent_stamp,
+        outer_commstatus: UStatusCode::from_code(UCode::Ok),
+    };
+    audit_admit(frame, declared, black_box(7), black_box(1), black_box(false), &call);
     let nums: &[u64; 4] = black_box(&[7, 1, 2, 3]);
     let codes: &[u16; 4] = black_box(&[0, 0, 0, 0]);
     audit_profile1(frame, tail, declared, nums, codes, black_box(2));

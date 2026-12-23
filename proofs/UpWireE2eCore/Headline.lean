@@ -1,28 +1,25 @@
 -- SPDX-License-Identifier: Apache-2.0
-import UpWireE2eCore.Common
-import UpWireE2eCore.Checksum
-import UpWireE2eCore.Replay
 import UpWireE2eCore.Sha256
-import UpWireE2eCore.DataId
-import UpWireE2eCore.Profile1
+import UpWireE2eCore.Admit
 
 /-!
-# R2b headline theorems (`UpWireE2eCore.Headline`)
+# Headline theorems (`UpWireE2eCore.Headline`)
 
-Moved unchanged from R2b's `UpWireE2eCoreAllProofs.lean` (only the `-impl-namespace` function
-names differ); the release root `UpWireE2eCoreAllProofs` now imports this module and
-`UpWireE2eCore.Anchors`.
+The 122 A01 obligations cover 91 public functions and 31 derived `Clone` implementations on non-unit
+types. Under their stated hypotheses these theorems show successful execution in the extracted model
+and relate the result to the pinned
+`UPProtocol.Spec.{Prelude,Safety.Checksum,Wires.{Profile,Identity,Window}}` (`695061f8`).
 
-Every public function (73) and derived `Clone::clone` method (17) in crate
-`up-wire-e2e` (90 public operations total) returns `ok r` in Aeneas without
-panicking and satisfies its complete specification against frozen Commit 9
-(`UPProtocol.Spec.{Prelude,Safety.Checksum,Wires.{Profile,Identity,Window}}`).
+* `Err` branches are exact: each names the spec's own fault, or a cause that holds of the input
+  (`BuildCause`, `DomainCause`, `EndpointCause`, `EchoCause`).
+* `*WF` predicates state what a Rust type guarantees through its private fields. Constructors
+  establish them and transitions keep them, so they are hypotheses only where a Rust value of the
+  type always satisfies them.
+* `replay_window_admit_refines` is the verify-then-advance theorem: a frame that fails verification
+  or belongs to another incarnation leaves the window as it was, and no refusal moves either mark.
 
-Receive-side verification (`classify_id_refines`, `verify_serialized_refines`)
-and send-side validation (`check_response_fields_refines`, `protect_reply_refines`)
-prove exact error-branch bijections (ruling out false rejections on spec-accepted
-inputs). `CanonicalEndpoint` refinements include unconditional byte-level rejection
-lemmas for non-ASCII and overlong authorities outside `CanonOf`.
+The separate theorem `e2e_profile1_clone_refines` proves that cloning the unit value `E2eProfile1`
+returns `ok` with that same value. It has no spec view and is outside the 122 A01 entries.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -30,16 +27,32 @@ open UPProtocol UPProtocol.Wires
 open UpWireE2eCore
 
 namespace UpWireE2eCore.Headline
+set_option linter.style.longLine false
 
-/-! ## `checksum` (13 public functions + 2 `Clone::clone` = 15) -/
+/-- A domain cause rules the message out in the spec. -/
+theorem domainCause_false {k : UMessageType} {src route : Nat} {sink : Option E2E.Canonical} {e : data_id.DataIdError}
+    (h : DomainCause k src route (sink.map E2E.Canonical.resource) e) : E2E.resourceDomain k src route sink = false := by
+  cases e <;> cases k <;> rcases sink with _ | d <;>
+    simp_all [DomainCause, E2E.resourceDomain, TopicRes, MethodRes]
+
+/-- The spec view of an admission error: a verification fault, a replay cause or neither. -/
+def absAdmitError : replay.AdmitError → Option E2E.Fault × Option Replay.Cause
+  | .Frame e => (absFault? e, none)
+  | .OtherIncarnation _ => (none, none)
+  | .Replay c => (none, some (absRefusal c))
+
+/-! ## `checksum` -/
 
 theorem crc64xz_clone_refines (x : checksum.Crc64Xz) :
-    ∃ r, checksum.Crc64Xz.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, checksum.Crc64Xz.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ b, Safety.crcByte (UInt64.ofBitVec r.register.bv) b =
+      Safety.crcByte (UInt64.ofBitVec x.register.bv) b) :=
+  ⟨x, rfl, rfl, fun _ => rfl⟩
 
 theorem crc64xz_initial_refines :
-    ∃ c, checksum.Crc64Xz.impl.initial = ok c ∧ c.register.bv = 0xffffffffffffffff#64 :=
-  ok_of_spec crc_initial_spec
+    ∃ c, checksum.Crc64Xz.impl.initial = ok c ∧ (c.register.bv = 0xffffffffffffffff#64 ∧
+      ∀ bs : Bytes, bs.foldl E2E.feed c.register.bv ^^^ 0xffffffffffffffff#64 = E2E.crc bs) := by
+  obtain ⟨c, h, hc⟩ := ok_of_spec crc_initial_spec
+  exact ⟨c, h, hc, fun bs => by rw [hc]; rfl⟩
 
 theorem crc64xz_step_bit_refines (x : U64) :
     ∃ y, checksum.Crc64Xz.impl.step_bit x = ok y ∧
@@ -60,8 +73,10 @@ theorem crc64xz_update_refines (c : checksum.Crc64Xz) (bs : Slice U8) :
   ok_of_spec (crc_update_spec c bs)
 
 theorem crc64xz_finalize_refines (c : checksum.Crc64Xz) :
-    ∃ r, checksum.Crc64Xz.impl.finalize c = ok r ∧ r.bv = c.register.bv ^^^ 0xffffffffffffffff#64 :=
-  ok_of_spec (crc_finalize_spec c)
+    ∃ r, checksum.Crc64Xz.impl.finalize c = ok r ∧ (r.bv = c.register.bv ^^^ 0xffffffffffffffff#64 ∧
+      ∀ bs : Bytes, c.register.bv = bs.foldl E2E.feed 0xffffffffffffffff#64 → r.bv = E2E.crc bs) := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (crc_finalize_spec c)
+  exact ⟨r, h, hr, fun bs hbs => by rw [hr, hbs]; rfl⟩
 
 theorem crc64xz_compute_refines (bs : Slice U8) :
     ∃ r, checksum.Crc64Xz.impl.compute bs = ok r ∧
@@ -79,8 +94,8 @@ theorem crc64xz_single_octet_fault_refines (a b : Slice U8) :
   ok_of_spec (single_octet_fault_spec a b)
 
 theorem crc64block_clone_refines (x : checksum.Crc64Block) :
-    ∃ r, checksum.Crc64Block.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, checksum.Crc64Block.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absBlock r = absBlock x) :=
+  ⟨x, rfl, rfl, rfl⟩
 
 theorem crc64block_seal_refines (h p : Slice U8) :
     ∃ b, checksum.Crc64Block.impl.seal h p = ok b ∧
@@ -107,49 +122,192 @@ theorem sha256_refines (bs : Slice U8) :
     ∃ d, checksum.sha256 bs = ok d ∧ octA d = E2E.sha256 (oct bs) :=
   ok_of_spec (sha256_spec bs)
 
-/-! ## `data_id` (26 public functions + 4 `Clone::clone` = 30) -/
+/-! ## `stamp` -/
+
+theorem sequence_counter_clone_refines (x : stamp.SequenceCounter) :
+    ∃ r, stamp.SequenceCounter.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ writeBE 6 r.raw.val = writeBE 6 x.raw.val) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem sequence_counter_new_refines (raw : U64) :
+    ∃ r, stamp.SequenceCounter.impl.new raw = ok r ∧
+      match r with
+      | .Ok v => v.raw = raw ∧ CounterWF v
+      | .Err e => raw.val ≥ 2 ^ 48 ∧ absSendError? e = some (.fieldOutOfRange .counter) :=
+  ok_of_spec (sequence_counter_new_spec raw)
+
+theorem sequence_counter_get_refines (c : stamp.SequenceCounter) :
+    ∃ n, stamp.SequenceCounter.impl.get c = ok n ∧ (n = c.raw ∧
+      ∀ i : stamp.Incarnation, absStamp ⟨c, i⟩ = E2E.Stamp.mk n.val i.raw.val) :=
+  ⟨c.raw, rfl, rfl, fun _ => rfl⟩
+
+theorem start_millis_clone_refines (x : stamp.StartMillis) :
+    ∃ r, stamp.StartMillis.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ writeBE 6 r.raw.val = writeBE 6 x.raw.val) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem start_millis_new_refines (raw : U64) :
+    ∃ r, stamp.StartMillis.impl.new raw = ok r ∧
+      match r with
+      | .Ok v => v.raw = raw ∧ StartWF v
+      | .Err e => raw.val ≥ 2 ^ 48 ∧ absSendError? e = some .start :=
+  ok_of_spec (start_millis_new_spec raw)
+
+theorem start_millis_get_refines (s : stamp.StartMillis) :
+    ∃ n, stamp.StartMillis.impl.get s = ok n ∧ (n = s.raw ∧
+      (StartWF s → ∀ id c e, (E2E.Origin.mk id c (BitVec.ofNat 48 n.val) e).start.toNat = s.raw.val)) :=
+  ⟨s.raw, rfl, rfl, fun h _ _ _ => by simpa using Nat.mod_eq_of_lt h⟩
+
+theorem incarnation_clone_refines (x : stamp.Incarnation) :
+    ∃ r, stamp.Incarnation.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ writeBE 10 r.raw.val = writeBE 10 x.raw.val) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem incarnation_new_refines (raw : U128) :
+    ∃ r, stamp.Incarnation.impl.new raw = ok r ∧
+      match r with
+      | .Ok v => v.raw = raw ∧ IncarnationWF v
+      | .Err e => raw.val ≥ 2 ^ 80 ∧ absSendError? e = some (.fieldOutOfRange .incarnation) :=
+  ok_of_spec (incarnation_new_spec raw)
+
+theorem incarnation_from_start_refines (start : stamp.StartMillis) (entropy : U32) :
+    ∃ i, stamp.Incarnation.impl.from_start start entropy = ok i ∧
+      (StartWF start → i.raw.val = start.raw.val * 2 ^ 32 + entropy.val ∧ IncarnationWF i ∧
+        writeBE 10 i.raw.val = writeBE 6 start.raw.val ++ writeBE 4 entropy.val) := by
+  obtain ⟨i, h, hi⟩ := ok_of_spec (incarnation_from_start_total start entropy)
+  refine ⟨i, h, fun hs => ?_⟩
+  obtain ⟨h1, h2⟩ := hi hs
+  have he : entropy.val < 2 ^ 32 := entropy.hBounds
+  exact ⟨h1, h2, by rw [writeBE_incarnation, h1]; congr 2 <;> omega⟩
+
+theorem incarnation_get_refines (i : stamp.Incarnation) :
+    ∃ n, stamp.Incarnation.impl.get i = ok n ∧ (n = i.raw ∧
+      ∀ c : stamp.SequenceCounter, absStamp ⟨c, i⟩ = E2E.Stamp.mk c.raw.val n.val) :=
+  ⟨i.raw, rfl, rfl, fun _ => rfl⟩
+
+theorem sequence_stamp_clone_refines (x : stamp.SequenceStamp) :
+    ∃ r, stamp.SequenceStamp.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absStamp r = absStamp x) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem sequence_stamp_new_refines (c : stamp.SequenceCounter) (i : stamp.Incarnation) :
+    ∃ s, stamp.SequenceStamp.impl.new c i = ok s ∧ (absStamp s = E2E.Stamp.mk c.raw.val i.raw.val ∧
+      (CounterWF c → IncarnationWF i → StampWF s)) :=
+  ⟨⟨c, i⟩, rfl, rfl, fun h1 h2 => ⟨h1, h2⟩⟩
+
+/-! ## `response` -/
+
+theorem refusal_kind_clone_refines (x : response.RefusalKind) :
+    ∃ r, response.RefusalKind.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ c, (Replay.refusalKind c = some (kindCode r)) = (Replay.refusalKind c = some (kindCode x))) :=
+  ⟨x, rfl, rfl, fun _ => rfl⟩
+
+theorem refusal_kind_wire_code_refines (k : response.RefusalKind) :
+    ∃ n, response.RefusalKind.impl.wire_code k = ok n ∧ (n.val = kindCode k ∧
+      E2E.responseTuple 2 10 n.val = true ∧ E2E.responseTuple 3 10 n.val = true) := by
+  obtain ⟨n, h, hn⟩ := ok_of_spec (refusal_kind_wire_code_spec k)
+  exact ⟨n, h, hn, by rw [hn]; cases k <;> decide, by rw [hn]; cases k <;> decide⟩
+
+theorem refusal_kind_from_wire_code_refines (x : U8) :
+    ∃ r, response.RefusalKind.impl.from_wire_code x = ok r ∧
+      match r with
+      | some k => x.val = kindCode k ∧ E2E.responseTuple 2 10 x.val = true
+      | none => E2E.responseTuple 2 10 x.val = false := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (refusal_kind_from_wire_code_spec x)
+  refine ⟨r, h, ?_⟩
+  rcases r with _ | k
+  · simp only at hr ⊢; simp only [E2E.responseTuple, decide_eq_false_iff_not]; omega
+  · simp only at hr ⊢; exact ⟨hr, by rw [hr]; cases k <;> decide⟩
+
+theorem reply_outcome_clone_refines (x : response.ReplyOutcome) :
+    ∃ r, response.ReplyOutcome.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ E2E.checkResponseFields (outcomeRow r).1 (outcomeRow r).2.1 (outcomeRow r).2.2 =
+      E2E.checkResponseFields (outcomeRow x).1 (outcomeRow x).2.1 (outcomeRow x).2.2) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem reply_outcome_to_fields_refines (o : response.ReplyOutcome) :
+    ∃ f, response.ReplyOutcome.impl.to_fields o = ok f ∧ (rowOf f = outcomeRow o ∧
+      (OutcomeWF o → E2E.checkResponseFields f.result.val f.status.val f.refusal.val = .ok ())) := by
+  obtain ⟨f, h, hf⟩ := ok_of_spec (reply_outcome_to_fields_spec o)
+  refine ⟨f, h, hf, fun hw => ?_⟩
+  have := outcomeRow_legal o hw
+  rw [← hf] at this; exact this
+
+theorem response_fields_clone_refines (x : response.ResponseFields) :
+    ∃ r, response.ResponseFields.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ E2E.checkResponseFields r.result.val r.status.val r.refusal.val =
+      E2E.checkResponseFields x.result.val x.status.val x.refusal.val) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem response_fields_decode_refines (f : response.ResponseFields) :
+    ∃ r, response.ResponseFields.impl.decode f = ok r ∧
+      match r with
+      | .Ok o => E2E.checkResponseFields f.result.val f.status.val f.refusal.val = .ok () ∧
+          outcomeRow o = rowOf f ∧ OutcomeWF o
+      | .Err e => ∃ se, absSendError? e = some se ∧
+          E2E.checkResponseFields f.result.val f.status.val f.refusal.val = .error se :=
+  ok_of_spec (response_fields_decode_spec f)
+
+theorem reply_expectation_clone_refines (x : response.ReplyExpectation) :
+    ∃ r, response.ReplyExpectation.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absReplyExpectation r = absReplyExpectation x) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem reply_descriptor_clone_refines (x : response.ReplyDescriptor) :
+    ∃ r, response.ReplyDescriptor.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absReply r = absReply x) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem echo_error_clone_refines (x : response.EchoError) :
+    ∃ r, response.EchoError.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ (call : E2E.Call) k f, EchoCause call k f r = EchoCause call k f x) :=
+  ⟨x, rfl, rfl, fun _ _ _ => rfl⟩
+
+/-! ## `data_id` -/
 
 theorem canonical_endpoint_clone_refines (x : data_id.CanonicalEndpoint) :
-    ∃ r, data_id.CanonicalEndpoint.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, data_id.CanonicalEndpoint.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ u : E2E.Canonical, CanonOf r u ↔ CanonOf x u) :=
+  ⟨x, rfl, rfl, fun _ => Iff.rfl⟩
 
-theorem canonical_endpoint_encode_bytes_refines (c : data_id.CanonicalEndpoint) (u : E2E.Canonical)
-    (h : CanonOf c u) :
+theorem canonical_endpoint_encode_bytes_refines (c : data_id.CanonicalEndpoint) :
     ∃ r, data_id.CanonicalEndpoint.impl.encode_bytes c = ok r ∧
-      r.map absEncoded = E2E.uriBytes u ∧
-      (∀ x, r = some x → EncodedWF x) :=
-  ok_of_spec (WP.spec_and (encode_bytes_spec c u h) (encode_bytes_wf c))
+      match r with
+      | .Ok x => EncodedWF x ∧ ∀ u, CanonOf c u → E2E.uriBytes u = some (absEncoded x)
+      | .Err e => EndpointCause c e ∧ ∀ u, CanonOf c u → E2E.uriBytes u = none := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (encode_bytes_spec c)
+  refine ⟨r, h, ?_⟩
+  rcases r with x | e
+  · obtain ⟨h1, h2, h3⟩ := hr
+    exact ⟨h3, fun u hu => by rw [uriBytes_eq c u hu, ite_eq_left h1, h2]⟩
+  · exact ⟨hr, fun u hu => by rw [uriBytes_eq c u hu, ite_eq_right (endpointCause_not_ok hr)]⟩
 
-/-- Companion unconditional byte-level rejection outside the UTF-8 `CanonOf` domain. -/
-theorem canonical_endpoint_encode_bytes_rejects_non_ascii (c : data_id.CanonicalEndpoint)
-    (hbad : (oct c.authority).all (fun b => decide (b.toNat < 128)) = false) :
-    data_id.CanonicalEndpoint.impl.encode_bytes c = ok none := by
-  obtain ⟨r, hr, hnone⟩ := ok_of_spec (encode_bytes_rejects_non_ascii c hbad)
-  rw [hr, hnone]
+theorem endpoint_error_clone_refines (x : data_id.EndpointError) :
+    ∃ r, data_id.EndpointError.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ c u, CanonOf c u → EndpointCause c r → E2E.uriBytes u = none) :=
+  ⟨x, rfl, rfl, fun c u hu hc => by
+    rw [uriBytes_eq c u hu, ite_eq_right (endpointCause_not_ok hc)]⟩
+
+theorem data_id_error_clone_refines (x : data_id.DataIdError) :
+    ∃ r, data_id.DataIdError.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ k src route sink, DomainCause k src route (sink.map E2E.Canonical.resource) r →
+      E2E.resourceDomain k src route sink = false) :=
+  ⟨x, rfl, rfl, fun _ _ _ _ h => domainCause_false h⟩
 
 theorem encoded_endpoint_clone_refines (x : data_id.EncodedEndpoint) :
-    ∃ r, data_id.EncodedEndpoint.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, data_id.EncodedEndpoint.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ (absEncoded r : Bytes) = absEncoded x) :=
+  ⟨x, rfl, rfl, rfl⟩
 
 theorem encoded_endpoint_authority_len_refines (x : data_id.EncodedEndpoint) :
-    ∃ n, data_id.EncodedEndpoint.impl.authority_len x = ok n ∧ n = x.authority_octet_len :=
-  ok_of_spec (encoded_endpoint_authority_len_spec x)
+    ∃ n, data_id.EncodedEndpoint.impl.authority_len x = ok n ∧ (n = x.authority_octet_len ∧
+      (absEncoded x : Bytes) = n.bv :: (oct x.authority_slice ++ octA x.encoded_fields)) :=
+  ⟨x.authority_octet_len, rfl, rfl, rfl⟩
 
 theorem encoded_endpoint_authority_bytes_refines (x : data_id.EncodedEndpoint) :
-    ∃ s, data_id.EncodedEndpoint.impl.authority_bytes x = ok s ∧ s = x.authority_slice :=
-  ok_of_spec (encoded_endpoint_authority_bytes_spec x)
+    ∃ s, data_id.EncodedEndpoint.impl.authority_bytes x = ok s ∧ (s = x.authority_slice ∧
+      (absEncoded x : Bytes) = x.authority_octet_len.bv :: (oct s ++ octA x.encoded_fields)) :=
+  ⟨x.authority_slice, rfl, rfl, rfl⟩
 
 theorem encoded_endpoint_field_octets_refines (x : data_id.EncodedEndpoint) :
-    ∃ f, data_id.EncodedEndpoint.impl.field_octets x = ok f ∧ f = x.encoded_fields :=
-  ok_of_spec (encoded_endpoint_field_octets_spec x)
+    ∃ f, data_id.EncodedEndpoint.impl.field_octets x = ok f ∧ (f = x.encoded_fields ∧
+      (absEncoded x : Bytes) = x.authority_octet_len.bv :: (oct x.authority_slice ++ octA f)) :=
+  ⟨x.encoded_fields, rfl, rfl, rfl⟩
 
 theorem data_id_clone_refines (x : data_id.DataId) :
-    ∃ r, data_id.DataId.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, data_id.DataId.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ n, E2E.classifyID n r.raw.val = E2E.classifyID n x.raw.val) :=
+  ⟨x, rfl, rfl, fun _ => rfl⟩
 
 theorem data_id_new_refines (raw : U32) :
-    ∃ d, data_id.DataId.impl.new raw = ok d ∧ d.raw = raw :=
-  ok_of_spec (data_id_new_spec raw)
+    ∃ d, data_id.DataId.impl.new raw = ok d ∧ (d.raw = raw ∧
+      ∀ n, E2E.classifyID n d.raw.val = E2E.classifyID n raw.val) :=
+  ⟨⟨raw⟩, rfl, rfl, fun _ => rfl⟩
 
 theorem data_id_from_digest_refines (digest : Array U8 32#usize) :
     ∃ d, data_id.DataId.impl.from_digest digest = ok d ∧
@@ -161,188 +319,244 @@ theorem data_id_to_big_endian_refines (d : data_id.DataId) :
     ∃ r, data_id.DataId.impl.to_big_endian d = ok r ∧ octA r = writeBE 4 d.raw.val :=
   ok_of_spec (data_id_to_big_endian_spec d)
 
-theorem data_id_derive_publish_refines (src : data_id.CanonicalEndpoint) (route : U64)
-    (srcU : E2E.Canonical) (hs : CanonOf src srcU) :
+theorem data_id_derive_publish_refines (src : data_id.CanonicalEndpoint) (route : U16)
+    (srcU : E2E.Canonical)
+    (hs : CanonOf src srcU) :
     ∃ r, data_id.DataId.impl.derive_publish src route = ok r ∧
-      r.map (fun d => d.raw.val) =
-        (E2E.canonicalTuple .publish srcU route.val none).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) :=
+      match r with
+      | .Ok d => (E2E.canonicalTuple .publish srcU route.val none).map
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
+      | .Err e => E2E.canonicalTuple .publish srcU route.val none = none ∧
+          BuildCause .publish src route.val none e :=
   ok_of_spec (data_id_derive_publish_spec src route srcU hs)
 
-theorem data_id_derive_request_refines (src : data_id.CanonicalEndpoint) (route : U64)
+theorem data_id_derive_request_refines (src : data_id.CanonicalEndpoint) (route : U16)
     (sink : data_id.CanonicalEndpoint) (srcU sinkU : E2E.Canonical)
     (hs : CanonOf src srcU) (hk : CanonOf sink sinkU) :
     ∃ r, data_id.DataId.impl.derive_request src route sink = ok r ∧
-      r.map (fun d => d.raw.val) =
-        (E2E.canonicalTuple .request srcU route.val (some sinkU)).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) :=
+      match r with
+      | .Ok d => (E2E.canonicalTuple .request srcU route.val (some sinkU)).map
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
+      | .Err e => E2E.canonicalTuple .request srcU route.val (some sinkU) = none ∧
+          BuildCause .request src route.val (some sink) e :=
   ok_of_spec (data_id_derive_request_spec src route sink srcU sinkU hs hk)
 
-theorem data_id_derive_response_refines (src : data_id.CanonicalEndpoint) (route : U64)
-    (srcU : E2E.Canonical) (hs : CanonOf src srcU) :
+theorem data_id_derive_response_refines (src : data_id.CanonicalEndpoint) (route : U16)
+    (srcU : E2E.Canonical)
+    (hs : CanonOf src srcU) :
     ∃ r, data_id.DataId.impl.derive_response src route = ok r ∧
-      r.map (fun d => d.raw.val) =
-        (E2E.canonicalTuple .response srcU route.val none).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) :=
+      match r with
+      | .Ok d => (E2E.canonicalTuple .response srcU route.val none).map
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
+      | .Err e => E2E.canonicalTuple .response srcU route.val none = none ∧
+          BuildCause .response src route.val none e :=
   ok_of_spec (data_id_derive_response_spec src route srcU hs)
 
-theorem data_id_derive_notification_refines (src : data_id.CanonicalEndpoint) (route : U64)
+theorem data_id_derive_notification_refines (src : data_id.CanonicalEndpoint) (route : U16)
     (sink : data_id.CanonicalEndpoint) (srcU sinkU : E2E.Canonical)
     (hs : CanonOf src srcU) (hk : CanonOf sink sinkU) :
     ∃ r, data_id.DataId.impl.derive_notification src route sink = ok r ∧
-      r.map (fun d => d.raw.val) =
-        (E2E.canonicalTuple .notification srcU route.val (some sinkU)).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) :=
+      match r with
+      | .Ok d => (E2E.canonicalTuple .notification srcU route.val (some sinkU)).map
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
+      | .Err e => E2E.canonicalTuple .notification srcU route.val (some sinkU) = none ∧
+          BuildCause .notification src route.val (some sink) e :=
   ok_of_spec (data_id_derive_notification_spec src route sink srcU sinkU hs hk)
 
 theorem data_id_derive_from_wire_tag_refines (tag : U8) (src : data_id.CanonicalEndpoint)
-    (route : U64) (sink : Option data_id.CanonicalEndpoint)
-    (srcU : E2E.Canonical) (sinkU : Option E2E.Canonical)
-    (hs : CanonOf src srcU) (hk : OptCanonOf sink sinkU) :
+    (route : U16) (sink : Option data_id.CanonicalEndpoint) (srcU : E2E.Canonical)
+    (sinkU : Option E2E.Canonical) (hs : CanonOf src srcU) (hk : OptCanonOf sink sinkU) :
     ∃ r, data_id.DataId.impl.derive_from_wire_tag tag src route sink = ok r ∧
-      r.map (fun d => d.raw.val) =
-        (E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) :=
+      match r with
+      | .Ok d => (E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU).map
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
+      | .Err e => E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = none ∧
+          BuildCause (absWireTag tag) src route.val sink e :=
   ok_of_spec (data_id_derive_from_wire_tag_spec tag src route sink srcU sinkU hs hk)
 
+theorem route_resources_clone_refines (x : data_id.RouteResources) :
+    ∃ r, data_id.RouteResources.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ k sink, E2E.resourceDomain k r.source.val r.route.val sink =
+      E2E.resourceDomain k x.source.val x.route.val sink) :=
+  ⟨x, rfl, rfl, fun _ _ => rfl⟩
+
 theorem data_id_tuple_clone_refines (x : data_id.DataIdTuple) :
-    ∃ r, data_id.DataIdTuple.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, data_id.DataIdTuple.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ (absTuple r : Bytes) = absTuple x) :=
+  ⟨x, rfl, rfl, rfl⟩
 
 theorem data_id_tuple_kind_tag_refines (t : data_id.DataIdTuple) :
-    ∃ k, data_id.DataIdTuple.impl.kind_tag t = ok k ∧ k = t.kind_wire_tag :=
-  ok_of_spec (data_id_tuple_kind_tag_spec t)
+    ∃ k, data_id.DataIdTuple.impl.kind_tag t = ok k ∧ (k = t.kind_wire_tag ∧
+      (absTuple t : Bytes) = E2E.derivationTag ++ [k.bv] ++ absEncoded t.source_endpoint ++
+        octA t.route_wire_octets ++ (match t.sink_endpoint with | none => [0] | some u => 1 :: absEncoded u)) :=
+  ⟨t.kind_wire_tag, rfl, rfl, rfl⟩
 
 theorem data_id_tuple_sender_refines (t : data_id.DataIdTuple) :
-    ∃ s, data_id.DataIdTuple.impl.sender t = ok s ∧ s = t.source_endpoint :=
-  ok_of_spec (data_id_tuple_sender_spec t)
+    ∃ s, data_id.DataIdTuple.impl.sender t = ok s ∧ (s = t.source_endpoint ∧
+      (absTuple t : Bytes) = E2E.derivationTag ++ [t.kind_wire_tag.bv] ++ absEncoded s ++
+        octA t.route_wire_octets ++ (match t.sink_endpoint with | none => [0] | some u => 1 :: absEncoded u)) :=
+  ⟨t.source_endpoint, rfl, rfl, rfl⟩
 
 theorem data_id_tuple_route_octets_refines (t : data_id.DataIdTuple) :
-    ∃ r, data_id.DataIdTuple.impl.route_octets t = ok r ∧ r = t.route_wire_octets :=
-  ok_of_spec (data_id_tuple_route_octets_spec t)
+    ∃ r, data_id.DataIdTuple.impl.route_octets t = ok r ∧ (r = t.route_wire_octets ∧
+      (absTuple t : Bytes) = E2E.derivationTag ++ [t.kind_wire_tag.bv] ++ absEncoded t.source_endpoint ++
+        octA r ++ (match t.sink_endpoint with | none => [0] | some u => 1 :: absEncoded u)) :=
+  ⟨t.route_wire_octets, rfl, rfl, rfl⟩
 
 theorem data_id_tuple_sink_refines (t : data_id.DataIdTuple) :
-    ∃ s, data_id.DataIdTuple.impl.sink t = ok s ∧ s = t.sink_endpoint :=
-  ok_of_spec (data_id_tuple_sink_spec t)
+    ∃ s, data_id.DataIdTuple.impl.sink t = ok s ∧ (s = t.sink_endpoint ∧
+      (absTuple t : Bytes) = E2E.derivationTag ++ [t.kind_wire_tag.bv] ++ absEncoded t.source_endpoint ++
+        octA t.route_wire_octets ++ (match s with | none => [0] | some u => 1 :: absEncoded u)) :=
+  ⟨t.sink_endpoint, rfl, rfl, rfl⟩
 
-theorem data_id_tuple_is_topic_resource_refines (r : U64) :
+theorem data_id_tuple_is_topic_resource_refines (r : U16) :
     ∃ b, data_id.DataIdTuple.impl.is_topic_resource r = ok b ∧
-      b = decide (0x8000 ≤ r.val ∧ r.val < 0xffff) :=
-  ok_of_spec (is_topic_resource_spec r)
+      (b = decide (0x8000 ≤ r.val ∧ r.val < 0xffff) ∧ b = E2E.resourceDomain .publish r.val r.val none) := by
+  obtain ⟨b, h, hb⟩ := ok_of_spec (is_topic_resource_spec r)
+  exact ⟨b, h, hb, by rw [hb]; simp [E2E.resourceDomain]⟩
 
-theorem data_id_tuple_is_method_resource_refines (r : U64) :
+theorem data_id_tuple_is_method_resource_refines (r : U16) :
     ∃ b, data_id.DataIdTuple.impl.is_method_resource r = ok b ∧
-      b = decide (1 ≤ r.val ∧ r.val ≤ 0x7fff) :=
-  ok_of_spec (is_method_resource_spec r)
+      (b = decide (1 ≤ r.val ∧ r.val ≤ 0x7fff) ∧ b = E2E.resourceDomain .response r.val r.val none) := by
+  obtain ⟨b, h, hb⟩ := ok_of_spec (is_method_resource_spec r)
+  exact ⟨b, h, hb, by rw [hb]; simp [E2E.resourceDomain]⟩
 
-theorem data_id_tuple_is_valid_wire_resource_domain_refines (tag : U8)
-    (src route : U64) (sink_res : Option U64) (sinkU : Option E2E.Canonical)
-    (hs : sinkU.map E2E.Canonical.resource = sink_res.map UScalar.val) :
-    ∃ b, data_id.DataIdTuple.impl.is_valid_wire_resource_domain tag src route sink_res = ok b ∧
-      b = E2E.resourceDomain (absWireTag tag) src.val route.val sinkU :=
-  ok_of_spec (is_valid_wire_resource_domain_spec tag src route sink_res sinkU hs)
+theorem data_id_tuple_check_wire_resources_refines (tag : U8) (r : data_id.RouteResources)
+    (sinkU : Option E2E.Canonical) (hs : sinkU.map E2E.Canonical.resource = r.sink.map UScalar.val) :
+    ∃ o, data_id.DataIdTuple.impl.check_wire_resources tag r = ok o ∧
+      match o with
+      | .Ok () => E2E.resourceDomain (absWireTag tag) r.source.val r.route.val sinkU = true
+      | .Err e => E2E.resourceDomain (absWireTag tag) r.source.val r.route.val sinkU = false ∧
+          DomainCause (absWireTag tag) r.source.val r.route.val (r.sink.map UScalar.val) e :=
+  ok_of_spec (check_wire_resources_spec tag r sinkU hs)
 
-theorem data_id_tuple_for_publish_refines (src : data_id.CanonicalEndpoint) (route : U64)
-    (srcU : E2E.Canonical) (hs : CanonOf src srcU) :
+theorem data_id_tuple_for_publish_refines (src : data_id.CanonicalEndpoint) (route : U16)
+    (srcU : E2E.Canonical)
+    (hs : CanonOf src srcU) :
     ∃ r, data_id.DataIdTuple.impl.for_publish src route = ok r ∧
-      r.map absTuple = E2E.canonicalTuple .publish srcU route.val none ∧
-      (∀ t, r = some t → TupleWF t) :=
+      match r with
+      | .Ok t => E2E.canonicalTuple .publish srcU route.val none = some (absTuple t) ∧ TupleWF t
+      | .Err e => E2E.canonicalTuple .publish srcU route.val none = none ∧
+          BuildCause .publish src route.val none e :=
   ok_of_spec (data_id_tuple_for_publish_spec src route srcU hs)
 
-theorem data_id_tuple_for_request_refines (src : data_id.CanonicalEndpoint) (route : U64)
+theorem data_id_tuple_for_request_refines (src : data_id.CanonicalEndpoint) (route : U16)
     (sink : data_id.CanonicalEndpoint) (srcU sinkU : E2E.Canonical)
     (hs : CanonOf src srcU) (hk : CanonOf sink sinkU) :
     ∃ r, data_id.DataIdTuple.impl.for_request src route sink = ok r ∧
-      r.map absTuple = E2E.canonicalTuple .request srcU route.val (some sinkU) ∧
-      (∀ t, r = some t → TupleWF t) :=
+      match r with
+      | .Ok t => E2E.canonicalTuple .request srcU route.val (some sinkU) = some (absTuple t) ∧ TupleWF t
+      | .Err e => E2E.canonicalTuple .request srcU route.val (some sinkU) = none ∧
+          BuildCause .request src route.val (some sink) e :=
   ok_of_spec (data_id_tuple_for_request_spec src route sink srcU sinkU hs hk)
 
-theorem data_id_tuple_for_response_refines (src : data_id.CanonicalEndpoint) (route : U64)
-    (srcU : E2E.Canonical) (hs : CanonOf src srcU) :
+theorem data_id_tuple_for_response_refines (src : data_id.CanonicalEndpoint) (route : U16)
+    (srcU : E2E.Canonical)
+    (hs : CanonOf src srcU) :
     ∃ r, data_id.DataIdTuple.impl.for_response src route = ok r ∧
-      r.map absTuple = E2E.canonicalTuple .response srcU route.val none ∧
-      (∀ t, r = some t → TupleWF t) :=
+      match r with
+      | .Ok t => E2E.canonicalTuple .response srcU route.val none = some (absTuple t) ∧ TupleWF t
+      | .Err e => E2E.canonicalTuple .response srcU route.val none = none ∧
+          BuildCause .response src route.val none e :=
   ok_of_spec (data_id_tuple_for_response_spec src route srcU hs)
 
-theorem data_id_tuple_for_notification_refines (src : data_id.CanonicalEndpoint) (route : U64)
+theorem data_id_tuple_for_notification_refines (src : data_id.CanonicalEndpoint) (route : U16)
     (sink : data_id.CanonicalEndpoint) (srcU sinkU : E2E.Canonical)
     (hs : CanonOf src srcU) (hk : CanonOf sink sinkU) :
     ∃ r, data_id.DataIdTuple.impl.for_notification src route sink = ok r ∧
-      r.map absTuple = E2E.canonicalTuple .notification srcU route.val (some sinkU) ∧
-      (∀ t, r = some t → TupleWF t) :=
+      match r with
+      | .Ok t => E2E.canonicalTuple .notification srcU route.val (some sinkU) = some (absTuple t) ∧ TupleWF t
+      | .Err e => E2E.canonicalTuple .notification srcU route.val (some sinkU) = none ∧
+          BuildCause .notification src route.val (some sink) e :=
   ok_of_spec (data_id_tuple_for_notification_spec src route sink srcU sinkU hs hk)
 
 theorem data_id_tuple_from_wire_tag_refines (tag : U8) (src : data_id.CanonicalEndpoint)
-    (route : U64) (sink : Option data_id.CanonicalEndpoint)
-    (srcU : E2E.Canonical) (sinkU : Option E2E.Canonical)
-    (hs : CanonOf src srcU) (hk : OptCanonOf sink sinkU) :
+    (route : U16) (sink : Option data_id.CanonicalEndpoint) (srcU : E2E.Canonical)
+    (sinkU : Option E2E.Canonical) (hs : CanonOf src srcU) (hk : OptCanonOf sink sinkU) :
     ∃ r, data_id.DataIdTuple.impl.from_wire_tag tag src route sink = ok r ∧
-      r.map absTuple = E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU ∧
-      (∀ t, r = some t → TupleWF t) :=
+      match r with
+      | .Ok t => E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = some (absTuple t) ∧ TupleWF t
+      | .Err e => E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = none ∧
+          BuildCause (absWireTag tag) src route.val sink e :=
   ok_of_spec (data_id_tuple_from_wire_tag_spec tag src route sink srcU sinkU hs hk)
 
 theorem data_id_tuple_materialize_refines (t : data_id.DataIdTuple) :
-    ∃ r, data_id.DataIdTuple.impl.materialize t = ok r ∧
-      (TupleWF t → r.2.val = (absTuple t).length ∧
-        octA r.1 = absTuple t ++ List.replicate (292 - (absTuple t).length) 0) :=
+    ∃ b, data_id.DataIdTuple.impl.materialize t = ok b ∧
+      (TupleWF t → (absTupleBytes b : Bytes) = absTuple t ∧ b.active_len.val ≤ 292 ∧
+        octA b.octets = absTuple t ++ List.replicate (292 - (absTuple t).length) 0) :=
   ok_of_spec (data_id_tuple_materialize_total t)
+
+theorem data_id_tuple_bytes_as_bytes_refines (b : data_id.DataIdTupleBytes) :
+    ∃ s, data_id.DataIdTupleBytes.impl.as_bytes b = ok s ∧
+      (b.active_len.val ≤ 292 → (oct s : Bytes) = absTupleBytes b) :=
+  ok_of_spec (data_id_tuple_bytes_as_bytes_spec b)
 
 theorem data_id_tuple_derive_id_refines (t : data_id.DataIdTuple) :
     ∃ r, data_id.DataIdTuple.impl.derive_id t = ok r ∧
       (TupleWF t → r.raw.val = readBE ((E2E.sha256 (absTuple t)).take 4)) :=
   ok_of_spec (data_id_tuple_derive_id_total t)
 
-/-! ## `replay` (14 public functions + 5 `Clone::clone` = 19) -/
+/-! ## `replay` -/
 
 theorem replay_route_clone_refines (x : replay.ReplayRoute) :
-    ∃ r, replay.ReplayRoute.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, replay.ReplayRoute.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absRoute r = absRoute x) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem replay_route_frame_kind_refines (r : replay.ReplayRoute) :
+    ∃ k, replay.ReplayRoute.impl.frame_kind r = ok k ∧ absFrameKind k = (absRoute r).kind :=
+  ok_of_spec (replay_route_frame_kind_spec r)
 
 theorem replay_refusal_clone_refines (x : replay.ReplayRefusal) :
-    ∃ r, replay.ReplayRefusal.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, replay.ReplayRefusal.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absRefusal r = absRefusal x) :=
+  ⟨x, rfl, rfl, rfl⟩
 
-theorem replay_refusal_wire_code_refines (c : replay.ReplayRefusal) :
-    ∃ r, replay.ReplayRefusal.impl.wire_code c = ok r ∧
-      r.map UScalar.val = Replay.refusalKind (absRefusal c) :=
-  ok_of_spec (refusal_wire_code_spec c)
+theorem replay_refusal_refusal_kind_refines (c : replay.ReplayRefusal) :
+    ∃ r, replay.ReplayRefusal.impl.refusal_kind c = ok r ∧
+      r.map kindCode = Replay.refusalKind (absRefusal c) :=
+  ok_of_spec (refusal_kind_spec c)
 
-theorem sequence_stamp_clone_refines (x : replay.SequenceStamp) :
-    ∃ r, replay.SequenceStamp.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+theorem replay_delivery_clone_refines (x : replay.ReplayDelivery) :
+    ∃ r, replay.ReplayDelivery.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ w, absJudgment (.Ok r) w = absJudgment (.Ok x) w) :=
+  ⟨x, rfl, rfl, fun _ => rfl⟩
 
-theorem sequence_stamp_new_refines (counter : U64) (incarnation : U128) :
-    ∃ s, replay.SequenceStamp.impl.new counter incarnation = ok s ∧
-      absStamp s = ⟨counter.val, incarnation.val⟩ :=
-  ok_of_spec (sequence_stamp_new_spec counter incarnation)
+theorem slot_expectation_clone_refines (x : replay.SlotExpectation) :
+    ∃ r, replay.SlotExpectation.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absNumbers r.source_id r.declared = absNumbers x.source_id x.declared) :=
+  ⟨x, rfl, rfl, rfl⟩
 
-theorem sequence_stamp_is_wire_valid_refines (s : replay.SequenceStamp) :
-    ∃ b, replay.SequenceStamp.impl.is_wire_valid s = ok b ∧
-      b = decide (s.counter.val < 2 ^ 48 ∧ s.incarnation.val < 2 ^ 80) :=
-  ok_of_spec (sequence_stamp_is_wire_valid_spec s)
+theorem admitted_frame_clone_refines (x : replay.AdmittedFrame) :
+    ∃ r, replay.AdmittedFrame.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ E2E.stamp (oct r.verified_frame.frame_octets) = E2E.stamp (oct x.verified_frame.frame_octets)) :=
+  ⟨x, rfl, rfl, rfl⟩
 
-theorem sequence_stamp_from_parts_refines (counter start_millis : U64) (entropy : U32) :
-    ∃ o, replay.SequenceStamp.impl.from_parts counter start_millis entropy = ok o ∧
-      o.map absStamp =
-        if counter.val < 2 ^ 48 ∧ start_millis.val < 2 ^ 48 then
-          some ⟨counter.val, start_millis.val * 2 ^ 32 + entropy.val⟩
-        else none :=
-  ok_of_spec (sequence_stamp_from_parts_spec counter start_millis entropy)
+theorem admitted_frame_verified_refines (a : replay.AdmittedFrame) :
+    ∃ v, replay.AdmittedFrame.impl.verified a = ok v ∧ (v = a.verified_frame ∧
+      E2E.stamp (oct v.frame_octets) = E2E.stamp (oct a.verified_frame.frame_octets)) :=
+  ⟨a.verified_frame, rfl, rfl, rfl⟩
 
-theorem replay_window_clone_refines (x : replay.ReplayWindow) :
-    ∃ r, replay.ReplayWindow.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+theorem admitted_frame_payload_refines (a : replay.AdmittedFrame) :
+    ∃ s, replay.AdmittedFrame.impl.payload a = ok s ∧ oct s = (oct a.verified_frame.frame_octets).drop
+      (E2E.headerSize (absFrameKind a.verified_frame.header_kind)) :=
+  ok_of_spec (verified_payload_payload_spec a.verified_frame)
 
-theorem replay_window_start_refines (c : U64) :
-    ∃ w, replay.ReplayWindow.impl.start c = ok w ∧ absWindow w = Replay.start c.val ∧ WindowWF w :=
+theorem admitted_frame_delivery_refines (a : replay.AdmittedFrame) :
+    ∃ d, replay.AdmittedFrame.impl.delivery a = ok d ∧ (d = a.window_delivery ∧
+      ∀ w, absJudgment (.Ok d) w = Replay.Judgment.mk (absWindow w) none a.window_delivery.lost.val a.window_delivery.gap) :=
+  ⟨a.window_delivery, rfl, rfl, fun _ => rfl⟩
+
+theorem admit_error_clone_refines (x : replay.AdmitError) :
+    ∃ r, replay.AdmitError.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absAdmitError r = absAdmitError x) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem replay_window_start_refines (c : stamp.SequenceCounter) :
+    ∃ w, replay.ReplayWindow.impl.start c = ok w ∧
+      (absWindow w = Replay.start c.raw.val ∧ (CounterWF c → WindowWF w)) :=
   ok_of_spec (replay_start_spec c)
 
 theorem replay_window_floor_refines (w : replay.ReplayWindow) :
-    ∃ f, replay.ReplayWindow.impl.floor w = ok f ∧ f = w.epoch_floor ∧ f.val = (absWindow w).floor :=
+    ∃ f, replay.ReplayWindow.impl.floor w = ok f ∧ (f.raw = w.epoch_floor ∧
+      f.raw.val = Replay.Window.floor (absWindow w)) :=
   ok_of_spec (replay_floor_spec w)
 
 theorem replay_window_high_refines (w : replay.ReplayWindow) :
-    ∃ h, replay.ReplayWindow.impl.high w = ok h ∧ h = w.high_water ∧ h.val = (absWindow w).high :=
+    ∃ h, replay.ReplayWindow.impl.high w = ok h ∧ (h.raw = w.high_water ∧
+      h.raw.val = Replay.Window.high (absWindow w)) :=
   ok_of_spec (replay_high_spec w)
 
 theorem replay_window_seen_mask_refines (w : replay.ReplayWindow) :
@@ -359,17 +573,43 @@ theorem replay_window_evicted_refines (w : replay.ReplayWindow) (d : U64) :
       r.val = Replay.evicted (absWindow w) d.val ∧ r.val ≤ 64 :=
   ok_of_spec (replay_evicted_spec w d)
 
-theorem replay_window_judge_refines (w : replay.ReplayWindow) (route : replay.ReplayRoute) (c : U64) :
-    ∃ d, replay.ReplayWindow.impl.judge w route c = ok d ∧
-      absDecision d = Replay.judge (absRoute route) (absWindow w) c.val ∧
-      w.high_water.val ≤ d.window.high_water.val ∧
-      d.window.epoch_floor = w.epoch_floor :=
-  ok_of_spec (replay_judge_spec w route c)
+theorem replay_window_judge_refines (w : replay.ReplayWindow) (route : replay.ReplayRoute)
+    (c : stamp.SequenceCounter) :
+    ∃ p, replay.ReplayWindow.impl.judge w route c = ok p ∧
+      absJudgment p.1 p.2 = Replay.judge (absRoute route) (absWindow w) c.raw.val ∧
+      p.2.epoch_floor = w.epoch_floor ∧ w.high_water.val ≤ p.2.high_water.val ∧
+      (∀ e, p.1 = .Err e → p.2.high_water = w.high_water ∧ (e ≠ .LateTopic → p.2 = w)) ∧
+      (WindowWF w → CounterWF c → WindowWF p.2) := by
+  obtain ⟨p, h, h1, h2, h3, h4⟩ := ok_of_spec (replay_judge_spec w route c)
+  refine ⟨p, h, h1, h2, ?_, h4, fun hw hc => replay_judge_wf w p.2 c hw hc h2 h3⟩
+  rw [h3]; split <;> omega
 
-theorem replay_window_is_missing_refines (w : replay.ReplayWindow) (c : U64) :
+theorem replay_window_admit_refines (w : replay.ReplayWindow) (slot : replay.SlotExpectation)
+    (frame : Slice U8) :
+    ∃ p, replay.ReplayWindow.impl.admit w slot frame = ok p ∧
+      (match E2E.verifySerialized (absRoute slot.route).kind (absNumbers slot.source_id slot.declared) (oct frame) with
+       | some fault => p.2 = w ∧ ∃ e, p.1 = .Err (.Frame e) ∧ absFault? e = some fault
+       | none =>
+         if (E2E.stamp (oct frame)).incarnation ≠ slot.incarnation.raw.val then
+           p.2 = w ∧ ∃ i, p.1 = .Err (.OtherIncarnation i) ∧ i.raw.val = (E2E.stamp (oct frame)).incarnation
+         else
+           let j := Replay.judge (absRoute slot.route) (absWindow w) (E2E.stamp (oct frame)).counter
+           absWindow p.2 = j.window ∧
+           match j.refusal with
+           | some c => ∃ e, p.1 = .Err (.Replay e) ∧ absRefusal e = c
+           | none => ∃ a, p.1 = .Ok a ∧ a.verified_frame.frame_octets = frame ∧
+               absFrameKind a.verified_frame.header_kind = (absRoute slot.route).kind ∧
+               a.window_delivery.lost.val = j.lost ∧ a.window_delivery.gap = j.gap) ∧
+      (∀ e, p.1 = .Err e → p.2.epoch_floor = w.epoch_floor ∧ p.2.high_water = w.high_water ∧
+        (e ≠ .Replay .LateTopic → p.2 = w)) ∧
+      (WindowWF w → WindowWF p.2) := by
+  obtain ⟨p, h, h1, h2, h3⟩ := ok_of_spec (replay_admit_spec w slot frame)
+  exact ⟨p, h, h1, h2, h3⟩
+
+theorem replay_window_is_missing_refines (w : replay.ReplayWindow) (c : stamp.SequenceCounter) :
     ∃ b, replay.ReplayWindow.impl.is_missing w c = ok b ∧
-      b = decide (w.epoch_floor.val ≤ c.val ∧ c.val ≤ w.high_water.val ∧
-        w.high_water.val - c.val < 64 ∧ !Replay.bit (absWindow w) (w.high_water.val - c.val)) :=
+      b = decide (w.epoch_floor.val ≤ c.raw.val ∧ c.raw.val ≤ w.high_water.val ∧
+        w.high_water.val - c.raw.val < 64 ∧ !Replay.bit (absWindow w) (w.high_water.val - c.raw.val)) :=
   ok_of_spec (replay_is_missing_spec w c)
 
 theorem replay_window_pending_holes_refines (w : replay.ReplayWindow) :
@@ -378,22 +618,18 @@ theorem replay_window_pending_holes_refines (w : replay.ReplayWindow) :
   ok_of_spec (replay_pending_holes_spec w)
 
 theorem replay_window_apply_history_refines (w : replay.ReplayWindow)
-    (route : replay.ReplayRoute) (xs : Slice U64) :
+    (route : replay.ReplayRoute) (xs : Slice stamp.SequenceCounter) :
     ∃ w', replay.ReplayWindow.impl.apply_history w route xs = ok w' ∧
-      absWindow w' = Replay.history (absRoute route) (absWindow w) (xs.val.map UScalar.val) ∧
+      absWindow w' = Replay.history (absRoute route) (absWindow w) (xs.val.map fun c => c.raw.val) ∧
       w.high_water.val ≤ w'.high_water.val ∧
       w'.epoch_floor = w.epoch_floor :=
   ok_of_spec (replay_apply_history_spec w route xs)
 
-theorem replay_decision_clone_refines (x : replay.ReplayDecision) :
-    ∃ r, replay.ReplayDecision.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-/-! ## `profile1` (20 public functions + 6 `Clone::clone` = 26) -/
+/-! ## `profile1` -/
 
 theorem frame_kind_clone_refines (x : profile1.FrameKind) :
-    ∃ r, profile1.FrameKind.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, profile1.FrameKind.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ absFrameKind r = absFrameKind x) :=
+  ⟨x, rfl, rfl, rfl⟩
 
 theorem frame_kind_header_size_refines (k : profile1.FrameKind) :
     ∃ r, profile1.FrameKind.impl.header_size k = ok r ∧ r.val = E2E.headerSize (absFrameKind k) :=
@@ -403,17 +639,30 @@ theorem frame_kind_crc_offset_refines (k : profile1.FrameKind) :
     ∃ r, profile1.FrameKind.impl.crc_offset k = ok r ∧ r.val = E2E.headerSize (absFrameKind k) - 8 :=
   ok_of_spec (frame_kind_crc_offset_spec k)
 
+theorem origin_kind_clone_refines (x : profile1.OriginKind) :
+    ∃ r, profile1.OriginKind.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ o n, E2E.originHeader o n (isRequest r) = E2E.originHeader o n (isRequest x)) :=
+  ⟨x, rfl, rfl, fun _ _ => rfl⟩
+
+theorem origin_kind_frame_kind_refines (k : profile1.OriginKind) :
+    ∃ r, profile1.OriginKind.impl.frame_kind k = ok r ∧
+      absFrameKind r = (if isRequest k then E2E.Kind.request else E2E.Kind.topic) := by
+  obtain ⟨r, h, _, hr⟩ := ok_of_spec (origin_kind_frame_kind_spec k)
+  exact ⟨r, h, hr⟩
+
 theorem e2e_error_clone_refines (x : profile1.E2eError) :
-    ∃ r, profile1.E2eError.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, profile1.E2eError.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ (absFault? r = absFault? x ∧ absSendError? r = absSendError? x)) :=
+  ⟨x, rfl, rfl, rfl, rfl⟩
 
 theorem protected_header_clone_refines (x : profile1.ProtectedHeader) :
-    ∃ r, profile1.ProtectedHeader.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+    ∃ r, profile1.ProtectedHeader.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ (absProtectedHeader r : Bytes) = absProtectedHeader x) :=
+  ⟨x, rfl, rfl, rfl⟩
 
 theorem protected_header_frame_kind_refines (h : profile1.ProtectedHeader) :
-    ∃ k, profile1.ProtectedHeader.impl.frame_kind h = ok k ∧ k = h.header_kind :=
-  ok_of_spec (protected_header_frame_kind_spec h)
+    ∃ k, profile1.ProtectedHeader.impl.frame_kind h = ok k ∧ (k = h.header_kind ∧
+      (absProtectedHeader h).length = E2E.headerSize (absFrameKind k)) :=
+  ⟨h.header_kind, rfl, rfl, by
+    have := headerSize_le_48 h.header_kind
+    simp [absProtectedHeader, octA]; omega⟩
 
 theorem protected_header_byte_len_refines (h : profile1.ProtectedHeader) :
     ∃ n, profile1.ProtectedHeader.impl.byte_len h = ok n ∧
@@ -421,7 +670,7 @@ theorem protected_header_byte_len_refines (h : profile1.ProtectedHeader) :
   ok_of_spec (protected_header_byte_len_spec h)
 
 theorem protected_header_as_bytes_refines (h : profile1.ProtectedHeader) :
-    ∃ s, profile1.ProtectedHeader.impl.as_bytes h = ok s ∧ oct s = absProtectedHeader h :=
+    ∃ s, profile1.ProtectedHeader.impl.as_bytes h = ok s ∧ (oct s : Bytes) = absProtectedHeader h :=
   ok_of_spec (protected_header_as_bytes_spec h)
 
 theorem protected_header_data_id_refines (h : profile1.ProtectedHeader) :
@@ -432,57 +681,91 @@ theorem protected_header_declared_extent_refines (h : profile1.ProtectedHeader) 
     ∃ e, profile1.ProtectedHeader.impl.declared_extent h = ok e ∧ e.val = E2E.field (octA h.raw_octets) 4 4 :=
   ok_of_spec (protected_header_declared_extent_spec h)
 
-theorem protected_header_stamp_refines (h : profile1.ProtectedHeader) :
-    ∃ s, profile1.ProtectedHeader.impl.stamp h = ok s ∧ absStamp s = E2E.stamp (octA h.raw_octets) :=
-  ok_of_spec (protected_header_stamp_spec h)
-
 theorem protected_header_stored_crc_refines (h : profile1.ProtectedHeader) :
     ∃ c, profile1.ProtectedHeader.impl.stored_crc h = ok c ∧
       c.val = E2E.stored (absFrameKind h.header_kind) (octA h.raw_octets) :=
   ok_of_spec (protected_header_stored_crc_spec h)
 
-theorem reply_expectation_clone_refines (x : profile1.ReplyExpectation) :
-    ∃ r, profile1.ReplyExpectation.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+theorem protected_header_stamp_refines (h : profile1.ProtectedHeader) :
+    ∃ s, profile1.ProtectedHeader.impl.stamp h = ok s ∧ absStamp s = E2E.stamp (octA h.raw_octets) ∧ StampWF s :=
+  ok_of_spec (protected_header_stamp_spec h)
 
-theorem reply_descriptor_clone_refines (x : profile1.ReplyDescriptor) :
-    ∃ r, profile1.ReplyDescriptor.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+theorem verified_payload_clone_refines (x : profile1.VerifiedPayload) :
+    ∃ r, profile1.VerifiedPayload.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ n, E2E.verifySerialized (absFrameKind r.header_kind) n (oct r.frame_octets) =
+      E2E.verifySerialized (absFrameKind x.header_kind) n (oct x.frame_octets)) :=
+  ⟨x, rfl, rfl, fun _ => rfl⟩
 
-theorem e2e_profile1_clone_refines (x : profile1.E2eProfile1) :
-    ∃ r, profile1.E2eProfile1.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
+theorem verified_payload_payload_refines (v : profile1.VerifiedPayload) :
+    ∃ s, profile1.VerifiedPayload.impl.payload v = ok s ∧
+      oct s = (oct v.frame_octets).drop (E2E.headerSize (absFrameKind v.header_kind)) ∧
+      (VerifiedWF v → E2E.integrity (absFrameKind v.header_kind) (oct v.frame_octets) (oct s) true = true) := by
+  obtain ⟨s, h, hs⟩ := ok_of_spec (verified_payload_payload_spec v)
+  exact ⟨s, h, hs, fun hv => by rw [hs]; exact verified_integrity hv⟩
+
+theorem verified_payload_frame_kind_refines (v : profile1.VerifiedPayload) :
+    ∃ k, profile1.VerifiedPayload.impl.frame_kind v = ok k ∧ (k = v.header_kind ∧
+      (VerifiedWF v → E2E.headerSize (absFrameKind k) ≤ (oct v.frame_octets).length)) :=
+  ⟨v.header_kind, rfl, rfl, verified_header_present⟩
+
+theorem verified_payload_data_id_refines (v : profile1.VerifiedPayload) :
+    ∃ d, profile1.VerifiedPayload.impl.data_id v = ok d ∧ d.raw.val = E2E.field (oct v.frame_octets) 0 4 :=
+  ok_of_spec (read_data_id_spec v.frame_octets 0#usize)
+
+theorem verified_payload_stamp_refines (v : profile1.VerifiedPayload) :
+    ∃ s, profile1.VerifiedPayload.impl.stamp v = ok s ∧ absStamp s = E2E.stamp (oct v.frame_octets) ∧ StampWF s :=
+  ok_of_spec (read_stamp_spec v.frame_octets)
+
+theorem verified_payload_reply_outcome_refines (v : profile1.VerifiedPayload) :
+    ∃ r, profile1.VerifiedPayload.impl.reply_outcome v = ok r ∧
+      match r with
+      | some o => v.header_kind = .Response ∧ OutcomeWF o ∧
+          outcomeRow o = (E2E.field (oct v.frame_octets) 29 1, E2E.field (oct v.frame_octets) 30 2,
+            E2E.field (oct v.frame_octets) 32 1)
+      | none => VerifiedWF v → absFrameKind v.header_kind ≠ .response := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (reply_outcome_spec v)
+  refine ⟨r, h, ?_⟩
+  rcases r with _ | o
+  · intro hv hk
+    have h1 := hr hk
+    rw [verified_row_legal hv hk] at h1
+    exact absurd h1 (by simp)
+  · exact hr
+
+theorem verified_payload_check_echo_refines (v : profile1.VerifiedPayload)
+    (e : response.ReplyExpectation) :
+    ∃ r, profile1.VerifiedPayload.impl.check_echo v e = ok r ∧
+      match r with
+      | .Ok () => v.header_kind = .Response ∧ E2E.echoes (absReplyExpectation e) (oct v.frame_octets) = true
+      | .Err c => ¬ (v.header_kind = .Response ∧ E2E.echoes (absReplyExpectation e) (oct v.frame_octets) = true) ∧
+          EchoCause (absReplyExpectation e) v.header_kind (oct v.frame_octets) c :=
+  ok_of_spec (check_echo_spec v e)
+
+theorem covered_frame_clone_refines (x : profile1.CoveredFrame) :
+    ∃ r, profile1.CoveredFrame.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ k, E2E.integrity (absFrameKind k) (oct r.frame) (oct r.payload) true =
+      E2E.integrity (absFrameKind k) (oct x.frame) (oct x.payload) true) :=
+  ⟨x, rfl, rfl, fun _ => rfl⟩
 
 theorem e2e_profile1_stored_crc_refines (k : profile1.FrameKind) (f : Slice U8) :
-    ∃ r, profile1.E2eProfile1.impl.stored_crc k f = ok r ∧ r.val = E2E.stored (absFrameKind k) (oct f) :=
+    ∃ r, profile1.E2eProfile1.impl.stored_crc k f = ok r ∧
+      match r with
+      | some c => E2E.headerSize (absFrameKind k) ≤ (oct f).length ∧ c.val = E2E.stored (absFrameKind k) (oct f)
+      | none => (oct f).length < E2E.headerSize (absFrameKind k) :=
   ok_of_spec (stored_crc_spec k f)
 
 theorem e2e_profile1_extract_stamp_refines (f : Slice U8) :
-    ∃ s, profile1.E2eProfile1.impl.extract_stamp f = ok s ∧ absStamp s = E2E.stamp (oct f) :=
+    ∃ r, profile1.E2eProfile1.impl.extract_stamp f = ok r ∧
+      match r with
+      | some s => 24 ≤ (oct f).length ∧ absStamp s = E2E.stamp (oct f) ∧ StampWF s
+      | none => (oct f).length < 24 :=
   ok_of_spec (extract_stamp_spec f)
 
-theorem e2e_profile1_is_valid_response_tuple_refines (result status refusal : U128) :
-    ∃ b, profile1.E2eProfile1.impl.is_valid_response_tuple result status refusal = ok b ∧
-      b = E2E.responseTuple result.val status.val refusal.val :=
-  ok_of_spec (is_valid_response_tuple_spec result status refusal)
-
-theorem e2e_profile1_check_response_fields_refines (result : U8) (status : U16) (refusal : U8) :
-    ∃ r, profile1.E2eProfile1.impl.check_response_fields result status refusal = ok r ∧
+theorem e2e_profile1_check_integrity_refines (k : profile1.FrameKind) (c : profile1.CoveredFrame) :
+    ∃ r, profile1.E2eProfile1.impl.check_integrity k c = ok r ∧
       match r with
-      | .Ok () => E2E.checkResponseFields result.val status.val refusal.val = .ok ()
-      | .Err e => ∃ se, absSendError? e = some se ∧
-          E2E.checkResponseFields result.val status.val refusal.val = .error se :=
-  ok_of_spec (check_response_fields_spec result status refusal)
-
-theorem e2e_profile1_check_method_fields_refines (kind : profile1.FrameKind) (f : Slice U8) :
-    ∃ b, profile1.E2eProfile1.impl.check_method_fields kind f = ok b ∧
-      b = E2E.methodOK (absFrameKind kind) (oct f) :=
-  ok_of_spec (check_method_fields_spec kind f)
-
-theorem e2e_profile1_check_integrity_refines (k : profile1.FrameKind) (f payload : Slice U8) (row : Bool) :
-    ∃ b, profile1.E2eProfile1.impl.check_integrity k f payload row = ok b ∧
-      b = E2E.integrity (absFrameKind k) (oct f) (oct payload) row :=
-  ok_of_spec (check_integrity_spec k f payload row)
+      | .Ok () => E2E.integrity (absFrameKind k) (oct c.frame) (oct c.payload) true = true
+      | .Err e => E2E.integrity (absFrameKind k) (oct c.frame) (oct c.payload) true = false ∧
+          absFault? e = some .corrupt :=
+  ok_of_spec (check_integrity_spec k c)
 
 theorem e2e_profile1_classify_id_refines (expected : data_id.DataId)
     (declared : Slice data_id.DataId) (wire_id : data_id.DataId) :
@@ -497,47 +780,41 @@ theorem e2e_profile1_verify_serialized_refines (k : profile1.FrameKind) (expecte
     (declared : Slice data_id.DataId) (f : Slice U8) :
     ∃ r, profile1.E2eProfile1.impl.verify_serialized k expected declared f = ok r ∧
       match r with
-      | .Ok s =>
+      | .Ok v =>
           E2E.verifySerialized (absFrameKind k) (absNumbers expected declared) (oct f) = none ∧
-          absStamp s = E2E.stamp (oct f)
+          v.frame_octets = f ∧ v.header_kind = k ∧ VerifiedWF v
       | .Err e => ∃ fault, absFault? e = some fault ∧
-          E2E.verifySerialized (absFrameKind k) (absNumbers expected declared) (oct f) = some fault :=
-  ok_of_spec (verify_serialized_spec k expected declared f)
+          E2E.verifySerialized (absFrameKind k) (absNumbers expected declared) (oct f) = some fault := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (verify_serialized_spec k expected declared f)
+  refine ⟨r, h, ?_⟩
+  rcases r with v | e
+  · obtain ⟨h1, h2, h3⟩ := hr
+    exact ⟨h1, h2, h3, absNumbers expected declared, by rw [h2, h3]; exact h1⟩
+  · exact hr
 
-theorem e2e_profile1_echoes_request_refines (expectation : profile1.ReplyExpectation) (f : Slice U8) :
-    ∃ b, profile1.E2eProfile1.impl.echoes_request expectation f = ok b ∧
-      b = E2E.echoes (absReplyExpectation expectation) (oct f) :=
-  ok_of_spec (echoes_request_spec expectation f)
-
-theorem e2e_profile1_protect_origin_refines (origin_id : data_id.DataId)
-    (counter start_millis : U64) (entropy : U32) (is_request : Bool) (payload : Slice U8) :
-    ∃ r, profile1.E2eProfile1.impl.protect_origin origin_id counter start_millis entropy is_request payload = ok r ∧
-      let hLen := if is_request then 48 else 32
-      let extent := hLen + payload.val.length
-      if counter.val ≥ 2 ^ 48 then r = .Err .CounterOutOfRange
-      else if start_millis.val ≥ 2 ^ 48 then r = .Err .StartOutOfRange
-      else if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
+theorem e2e_profile1_protect_origin_refines (kind : profile1.OriginKind) (origin_id : data_id.DataId)
+    (s : stamp.SequenceStamp) (payload : Slice U8) :
+    ∃ r, profile1.E2eProfile1.impl.protect_origin kind origin_id s payload = ok r ∧
+      let rpc := isRequest kind
+      let extent := (if rpc then 48 else 32) + payload.val.length
+      if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
       else ∃ ph, r = .Ok ph ∧
-        let o : E2E.Origin := ⟨origin_id.raw.bv, BitVec.ofNat 48 counter.val, BitVec.ofNat 48 start_millis.val, entropy.bv⟩
-        let front := E2E.originHeader o (BitVec.ofNat 32 extent) is_request
-        ph.header_kind = (if is_request then .Request else .Topic) ∧
+        let front := E2E.originHeader (absOrigin origin_id s) (BitVec.ofNat 32 extent) rpc
+        ph.header_kind = (if rpc then .Request else .Topic) ∧
         absProtectedHeader ph = front ++ writeBE 8 (E2E.crc (front ++ oct payload)).toNat :=
-  ok_of_spec (protect_origin_spec origin_id counter start_millis entropy is_request payload)
+  ok_of_spec (protect_origin_spec kind origin_id s payload)
 
-theorem e2e_profile1_protect_reply_refines (reply : profile1.ReplyDescriptor) (payload : Slice U8) :
+theorem e2e_profile1_protect_reply_refines (reply : response.ReplyDescriptor) (payload : Slice U8) :
     ∃ r, profile1.E2eProfile1.impl.protect_reply reply payload = ok r ∧
       let extent := 48 + payload.val.length
       if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
-      else if reply.sent_stamp.counter.val ≥ 2 ^ 48 then r = .Err .CounterOutOfRange
-      else if reply.sent_stamp.incarnation.val ≥ 2 ^ 80 then r = .Err .IncarnationOutOfRange
-      else match E2E.checkResponseFields reply.result_code.val reply.status_code.val reply.refusal_code.val with
-        | .error e => ∃ err, r = .Err err ∧ absSendError? err = some e
-        | .ok () => ∃ ph u front, r = .Ok ph ∧
-            u.toNat = reply.status_code.val ∧
-            E2E.replyHeader ⟨reply.server_id.raw.val, reply.client_id.raw.val, absStamp reply.sent_stamp,
-              reply.result_code.val, u, reply.refusal_code.val⟩ extent = .ok front ∧
-            ph.header_kind = .Response ∧
-            absProtectedHeader ph = front ++ writeBE 8 (E2E.crc (front ++ oct payload)).toNat :=
+      else ∃ ph, r = .Ok ph ∧ ph.header_kind = .Response ∧
+        (ReplyWF reply → ∃ front, E2E.replyHeader (absReply reply) extent = .ok front ∧
+          absProtectedHeader ph = front ++ writeBE 8 (E2E.crc (front ++ oct payload)).toNat) :=
   ok_of_spec (protect_reply_spec reply payload)
+
+theorem e2e_profile1_clone_refines (x : profile1.E2eProfile1) :
+    ∃ r, profile1.E2eProfile1.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
+  ⟨x, rfl, rfl⟩
 
 end UpWireE2eCore.Headline

@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! QEMU smoke for up-wire-e2e C2: the crate's unit-test and doctest vectors plus exhaustive
+#![forbid(unsafe_code)]
+//! QEMU smoke for up-wire-e2e C3: the crate's unit-test and doctest vectors plus exhaustive
 //! small-domain sweeps of CRC-64/XZ, SHA-256, Data-ID derivation, the replay window and Profile 1
-//! protect/verify, ported to a no_std check callback (`check(name, ok)`). Executed only under
+//! protect/verify/admit, ported to a no_std check callback (`check(name, ok)`). Executed only under
 //! emulation (QEMU_EMULATED_ONLY).
 use core::hint::black_box;
-use up_wire_e2e::checksum::{sha256, Crc64Block, Crc64Xz};
-use up_wire_e2e::data_id::{CanonicalEndpoint, DataId, DataIdTuple};
-use up_wire_e2e::profile1::{E2eError, E2eProfile1, FrameKind, ProtectedHeader, ReplyDescriptor, ReplyExpectation};
-use up_wire_e2e::replay::{ReplayRefusal, ReplayRoute, ReplayWindow, SequenceStamp};
+use up_core::UStatusCode;
+use up_wire_e2e::{
+    sha256, AdmitError, CanonicalEndpoint, CoveredFrame, Crc64Block, Crc64Xz, DataId, DataIdError,
+    DataIdTuple, E2eError, E2eProfile1, EchoError, EndpointError, FrameKind, Incarnation, OriginKind,
+    ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute, ReplayWindow, ReplyDescriptor,
+    ReplyExpectation, ReplyOutcome, ResponseFields, RouteResources, SequenceCounter, SequenceStamp,
+    SlotExpectation, StartMillis,
+};
 
 const CHECK: u64 = 0x995d_c9bb_df19_39fa;
 
-fn ep(authority: &[u8], type_id: u64, instance_id: u64, resource_id: u64) -> CanonicalEndpoint<'_> {
+fn ep(authority: &[u8], type_id: u16, instance_id: u16, resource_id: u16) -> CanonicalEndpoint<'_> {
     CanonicalEndpoint { authority, type_id, instance_id, major_version: 1, resource_id }
 }
 
@@ -43,13 +48,14 @@ fn row_rule(result: u8, status: u16, refusal: u8) -> Result<(), E2eError> {
     }
 }
 
-fn same_error(a: Result<(), E2eError>, b: Result<(), E2eError>) -> bool {
-    match (a, b) {
-        (Ok(()), Ok(())) => true,
-        (Err(x), Err(y)) => x as u8 == y as u8,
-        _ => false,
-    }
+fn counter(raw: u64) -> SequenceCounter {
+    SequenceCounter::new(raw & 0xffff_ffff_ffff).unwrap_or(ZERO)
 }
+
+const ZERO: SequenceCounter = match SequenceCounter::new(0) {
+    Ok(zero) => zero,
+    Err(_) => loop {},
+};
 
 fn smoke_checksum(check: &mut dyn FnMut(&'static str, bool)) {
     let msg = b"123456789";
@@ -110,113 +116,141 @@ fn smoke_checksum(check: &mut dyn FnMut(&'static str, bool)) {
 
 fn smoke_data_id(check: &mut dyn FnMut(&'static str, bool)) {
     let src = ep(b"veh.example", 0x1234, 1, 0x8001);
-    let tuple = DataIdTuple::for_publish(src, 0x8001);
-    check("publish tuple", tuple.is_some());
-    if let Some(t) = tuple {
-        check("publish kind", t.kind_tag() == 1);
-        check("publish sender", t.sender().authority_len() == 11 && t.sender().authority_bytes() == b"veh.example");
-        check("publish fields", t.sender().field_octets() == [0x12, 0x34, 0x00, 0x01, 0x01, 0x80, 0x01]);
-        check("publish route", t.route_octets() == [0x80, 0x01]);
-        check("publish sink", t.sink().is_none());
-        let (buf, len) = t.materialize();
-        check("publish digest", t.derive_id().raw == DataId::from_digest(&sha256(&buf[..len])).raw);
-        check("publish tail zero", buf[len..].iter().all(|b| *b == 0));
-        let id = DataId::derive_publish(src, 0x8001).map(|d| d.raw);
-        check("derive publish", id == Some(t.derive_id().raw));
-        check("derive wire tag", DataId::derive_from_wire_tag(1, src, 0x8001, None).map(|d| d.raw) == id);
-        check("big endian", id.map(|r| DataId::new(r).to_big_endian()) == id.map(u32::to_be_bytes));
+    match DataIdTuple::for_publish(src, 0x8001) {
+        Ok(t) => {
+            check("publish kind", t.kind_tag() == 1);
+            check("publish sender", t.sender().authority_len() == 11 && t.sender().authority_bytes() == b"veh.example");
+            check("publish fields", t.sender().field_octets() == [0x12, 0x34, 0x00, 0x01, 0x01, 0x80, 0x01]);
+            check("publish route", t.route_octets() == [0x80, 0x01]);
+            check("publish sink", t.sink().is_none());
+            let bytes = t.materialize();
+            check("publish length", bytes.as_bytes().len() == 16 + 1 + 19 + 2 + 1);
+            let id = t.derive_id();
+            check("publish digest", id == DataId::from_digest(&sha256(bytes.as_bytes())));
+            check("derive publish", DataId::derive_publish(src, 0x8001) == Ok(id));
+            check("derive wire tag", DataId::derive_from_wire_tag(1, src, 0x8001, None) == Ok(id));
+            check("big endian", DataId::new(id.raw).to_big_endian() == id.raw.to_be_bytes());
+        }
+        Err(_) => check("publish tuple", false),
     }
+    let topic_route = RouteResources { source: 0x8001, route: 0x8001, sink: None };
     for tag in [0u8, 5, 6, 255] {
-        check("unknown tag", DataIdTuple::from_wire_tag(tag, src, 0x8001, None).is_none());
-        check("unknown tag domain", !DataIdTuple::is_valid_wire_resource_domain(tag, 0x8001, 0x8001, None));
+        let refused = DataIdTuple::from_wire_tag(tag, src, 0x8001, None);
+        check("unknown tag", refused == Err(DataIdError::UnknownKind));
+        check("unknown tag domain", DataIdTuple::check_wire_resources(tag, topic_route) == Err(DataIdError::UnknownKind));
     }
-    check("publish with sink", DataIdTuple::from_wire_tag(1, src, 0x8001, Some(src)).is_none());
-    check("publish method route", DataIdTuple::for_publish(src, 0x7fff).is_none());
-    check("non-ascii", ep(&[0x80], 1, 1, 0x8000).encode_bytes().is_none());
-    check("129-byte authority", ep(&[b'a'; 129], 1, 1, 0x8000).encode_bytes().is_none());
-    check("128-byte authority", ep(&[b'a'; 128], 1, 1, 0x8000).encode_bytes().is_some());
+    check("publish with sink", DataIdTuple::from_wire_tag(1, src, 0x8001, Some(src)) == Err(DataIdError::UnexpectedSink));
+    check("publish method route", DataIdTuple::for_publish(src, 0x7fff) == Err(DataIdError::RouteResource));
+    let endpoints = [
+        (ep(&[0x80], 1, 1, 0x8000), EndpointError::AuthorityNotAscii),
+        (ep(&[b'a'; 129], 1, 1, 0x8000), EndpointError::AuthorityTooLong),
+        (ep(b"a", 0xffff, 1, 0x8000), EndpointError::ReservedType),
+        (ep(b"a", 1, 0, 0x8000), EndpointError::ReservedInstance),
+        (ep(b"a", 1, 0xffff, 0x8000), EndpointError::ReservedInstance),
+        (CanonicalEndpoint { major_version: 0xff, ..src }, EndpointError::ReservedMajorVersion),
+        (ep(b"a", 1, 1, 0xffff), EndpointError::ReservedResource),
+    ];
+    for (endpoint, error) in endpoints {
+        check("endpoint refusal", endpoint.encode_bytes() == Err(error));
+    }
+    let bad = CanonicalEndpoint { instance_id: 0, ..src };
+    check("bad source named", DataId::derive_publish(bad, 0x8001) == Err(DataIdError::Source(EndpointError::ReservedInstance)));
+    check("128-byte authority", ep(&[b'a'; 128], 1, 1, 0x8000).encode_bytes().is_ok());
     let big_src = ep(&[b's'; 128], 10, 1, 0);
     let big_sink = ep(&[b'd'; 128], 20, 2, 0x0042);
     match DataIdTuple::for_request(big_src, 0x0042, big_sink) {
-        Some(t) => {
-            let (buf, len) = t.materialize();
-            check("292-byte tuple", len == 292);
-            check("292-byte digest", t.derive_id().raw == DataId::from_digest(&sha256(&buf)).raw);
+        Ok(t) => {
+            let bytes = t.materialize();
+            check("292-byte tuple", bytes.as_bytes().len() == 292);
+            check("292-byte digest", t.derive_id() == DataId::from_digest(&sha256(bytes.as_bytes())));
         }
-        None => check("292-byte tuple", false),
+        Err(_) => check("292-byte tuple", false),
     }
-    check("request without sink", DataId::derive_from_wire_tag(2, big_src, 0x0042, None).is_none());
+    check("request without sink", DataId::derive_from_wire_tag(2, big_src, 0x0042, None) == Err(DataIdError::MissingSink));
     let rsp = ep(b"server.local", 20, 2, 0x0042);
-    check("response", DataIdTuple::for_response(rsp, 0x0042).is_some() && DataId::derive_response(rsp, 0x0042).is_some());
+    check("response", DataIdTuple::for_response(rsp, 0x0042).is_ok() && DataId::derive_response(rsp, 0x0042).is_ok());
     let dst = ep(b"dst.local", 30, 3, 0);
     check(
         "notification",
-        DataIdTuple::for_notification(src, 0x8001, dst).is_some_and(|t| t.kind_tag() == 4 && t.sink().is_some()),
+        DataIdTuple::for_notification(src, 0x8001, dst).is_ok_and(|t| t.kind_tag() == 4 && t.sink().is_some()),
     );
-    check("derive notification", DataId::derive_notification(src, 0x8001, dst).is_some());
-    check("derive request", DataId::derive_request(ep(b"c", 1, 1, 0), 7, rsp).is_some());
+    check("derive notification", DataId::derive_notification(src, 0x8001, dst).is_ok());
+    check("derive request", DataId::derive_request(ep(b"c", 1, 1, 0), 7, rsp).is_ok());
     // Resource-domain rule over a boundary grid of kinds, resources and sink presence.
-    let grid = [0u64, 1, 0x42, 0x7fff, 0x8000, 0x8001, 0xfffe, 0xffff];
-    let topic = |n: u64| (0x8000..0xffff).contains(&n);
-    let method = |n: u64| (1..=0x7fff).contains(&n);
+    let grid = [0u16, 1, 0x42, 0x7fff, 0x8000, 0x8001, 0xfffe, 0xffff];
+    let topic = |n: u16| (0x8000..0xffff).contains(&n);
+    let method = |n: u16| (1..=0x7fff).contains(&n);
     for tag in 0..=5u8 {
-        for s in grid {
-            for r in grid {
+        for source in grid {
+            for route in grid {
                 for sink in [None, Some(0), Some(7), Some(0x8001)] {
                     let expect = match (tag, sink) {
-                        (1, None) => topic(s) && topic(r),
-                        (4, Some(d)) => topic(s) && topic(r) && d == 0,
-                        (2, Some(d)) => s == 0 && method(r) && method(d),
-                        (3, None) => method(s) && method(r),
+                        (1, None) => topic(source) && topic(route),
+                        (4, Some(d)) => topic(source) && topic(route) && d == 0,
+                        (2, Some(d)) => source == 0 && method(route) && method(d),
+                        (3, None) => method(source) && method(route),
                         _ => false,
                     };
-                    check("domain grid", DataIdTuple::is_valid_wire_resource_domain(tag, s, r, sink) == expect);
+                    let resources = RouteResources { source, route, sink };
+                    check("domain grid", DataIdTuple::check_wire_resources(tag, resources).is_ok() == expect);
                 }
             }
-            check("topic range", DataIdTuple::is_topic_resource(s) == topic(s));
-            check("method range", DataIdTuple::is_method_resource(s) == method(s));
+            check("topic range", DataIdTuple::is_topic_resource(source) == topic(source));
+            check("method range", DataIdTuple::is_method_resource(source) == method(source));
         }
     }
 }
 
 fn smoke_replay(check: &mut dyn FnMut(&'static str, bool)) {
-    let w0 = ReplayWindow::start(10);
-    check("start", w0.floor() == 10 && w0.high() == 10 && w0.seen_mask() == u64::MAX);
-    check("start bits", w0.is_seen(0) && !w0.is_seen(64));
-    check("below floor", matches!(w0.judge(ReplayRoute::Topic, 9).refusal, Some(ReplayRefusal::BelowFloor)));
-    check("duplicate start", matches!(w0.judge(ReplayRoute::Request, 10).refusal, Some(ReplayRefusal::Duplicate)));
-    let adv = w0.judge(ReplayRoute::Topic, 13);
-    check("advance", adv.refusal.is_none() && adv.gap && adv.lost == 0 && adv.window.high() == 13);
-    check("holes", adv.window.is_missing(11) && adv.window.is_missing(12) && adv.window.pending_holes() == 2);
-    let late = adv.window.judge(ReplayRoute::Topic, 11);
-    check("late topic", matches!(late.refusal, Some(ReplayRefusal::LateTopic)) && !late.window.is_missing(11));
-    check("late topic duplicate", matches!(late.window.judge(ReplayRoute::Topic, 11).refusal, Some(ReplayRefusal::Duplicate)));
-    let req = late.window.judge(ReplayRoute::Request, 12);
-    check("late request delivered", req.refusal.is_none() && req.window.pending_holes() == 0);
-    let jump = adv.window.judge(ReplayRoute::Request, 100);
-    check("jump loss", jump.refusal.is_none() && jump.gap && jump.window.high() == 100 && jump.lost == 25);
-    let far = w0.judge(ReplayRoute::Topic, 200).window;
-    check("out of window", matches!(far.judge(ReplayRoute::Topic, 136).refusal, Some(ReplayRefusal::OutOfWindow)));
-    check("history", w0.apply_history(ReplayRoute::Topic, &[13, 11, 12]).pending_holes() == 0);
-    // `apply_history` equals folding `judge`, along a deterministic counter walk.
+    let start = || ReplayWindow::start(counter(10));
+    let mut w = start();
+    check("start", w.floor() == counter(10) && w.high() == counter(10) && w.seen_mask() == u64::MAX);
+    check("start bits", w.is_seen(0) && !w.is_seen(64));
+    check("below floor", w.judge(ReplayRoute::Topic, counter(9)) == Err(ReplayRefusal::BelowFloor));
+    check("duplicate start", w.judge(ReplayRoute::Request, counter(10)) == Err(ReplayRefusal::Duplicate));
+    check("refusals change nothing", w == start());
+    let advance = w.judge(ReplayRoute::Topic, counter(13));
+    check("advance", advance.is_ok_and(|d| d.gap && d.lost == 0) && w.high() == counter(13));
+    check("holes", w.is_missing(counter(11)) && w.is_missing(counter(12)) && w.pending_holes() == 2);
+    let late = w.judge(ReplayRoute::Topic, counter(11));
+    check("late topic", late == Err(ReplayRefusal::LateTopic) && !w.is_missing(counter(11)));
+    check("late topic keeps high", w.high() == counter(13) && w.floor() == counter(10));
+    check("late topic duplicate", w.judge(ReplayRoute::Topic, counter(11)) == Err(ReplayRefusal::Duplicate));
+    check("late request delivered", w.judge(ReplayRoute::Request, counter(12)).is_ok() && w.pending_holes() == 0);
+    let mut jumped = start();
+    let _ = jumped.judge(ReplayRoute::Topic, counter(13));
+    let jump = jumped.judge(ReplayRoute::Request, counter(100));
+    check("jump loss", jump.is_ok_and(|d| d.gap && d.lost == 25) && jumped.high() == counter(100));
+    check("out of window", jumped.judge(ReplayRoute::Topic, counter(36)) == Err(ReplayRefusal::OutOfWindow));
+    let mut folded = start();
+    folded.apply_history(ReplayRoute::Topic, &[counter(13), counter(11), counter(12)]);
+    check("history", folded.pending_holes() == 0);
+    // `apply_history` equals repeated `judge`, along a deterministic counter walk.
     for route in [ReplayRoute::Topic, ReplayRoute::Request] {
-        let mut seq = [0u64; 48];
+        let mut seq = [ZERO; 48];
         let mut cur = 1000u64;
         for (i, slot) in seq.iter_mut().enumerate() {
             let k = (i * 7 + 3) % 11;
-            *slot = if k < 4 { cur + k as u64 } else if k < 8 { cur - (k as u64 * 9) } else { cur + 70 };
-            cur = cur.max(*slot);
+            *slot = counter(if k < 4 { cur + k as u64 } else if k < 8 { cur - (k as u64 * 9) } else { cur + 70 });
+            cur = cur.max(slot.get());
         }
-        let mut w = ReplayWindow::start(1000);
+        let mut w = ReplayWindow::start(counter(1000));
         for c in seq {
-            let d = w.judge(route, c);
-            check("judge monotone", d.window.high() >= w.high() && d.window.floor() <= d.window.high());
-            w = d.window;
+            let (floor, high, mask) = (w.floor(), w.high(), w.seen_mask());
+            let judged = w.judge(route, c);
+            check("judge monotone", w.high() >= high && w.floor() == floor);
+            let unchanged = w.high() == high && w.seen_mask() == mask;
+            check("refusal leaves the window", match judged {
+                Ok(_) => true,
+                Err(ReplayRefusal::LateTopic) => w.high() == high,
+                Err(_) => unchanged,
+            });
         }
-        let h = ReplayWindow::start(1000).apply_history(route, &seq);
-        check("history fold", h.floor() == w.floor() && h.high() == w.high() && h.seen_mask() == w.seen_mask());
+        let mut h = ReplayWindow::start(counter(1000));
+        h.apply_history(route, &seq);
+        check("history fold", h == w);
     }
-    let codes = [
+    let kinds = [
         (ReplayRefusal::Stale, Some(1)),
         (ReplayRefusal::Duplicate, Some(2)),
         (ReplayRefusal::OutOfWindow, Some(3)),
@@ -226,22 +260,24 @@ fn smoke_replay(check: &mut dyn FnMut(&'static str, bool)) {
         (ReplayRefusal::Older, Some(7)),
         (ReplayRefusal::LateTopic, None),
     ];
-    for (r, code) in codes {
-        check("wire code", r.wire_code() == code);
+    for (r, code) in kinds {
+        check("refusal kind", r.refusal_kind().map(RefusalKind::wire_code) == code);
+    }
+    for code in 0..=u8::MAX {
+        let kind = RefusalKind::from_wire_code(code);
+        check("kind range", kind.is_some() == (1..=7).contains(&code) && kind.map_or(true, |k| k.wire_code() == code));
     }
     let bound = 1u64 << 48;
-    for c in [0, 1, bound - 1, bound, u64::MAX] {
-        for s in [0, 99, bound - 1, bound] {
-            let got = SequenceStamp::from_parts(c, s, 0x1234_5678);
-            let ok = c < bound && s < bound;
-            check("stamp bounds", got.is_some() == ok);
-            if let Some(st) = got {
-                check("stamp value", st.counter == c && st.incarnation == (u128::from(s) << 32 | 0x1234_5678));
-                check("stamp valid", st.is_wire_valid());
-            }
+    for raw in [0, 1, bound - 1, bound, u64::MAX] {
+        check("counter bound", SequenceCounter::new(raw).is_ok() == (raw < bound));
+        check("start bound", StartMillis::new(raw).is_ok() == (raw < bound));
+        if let Ok(start) = StartMillis::new(raw) {
+            let started = Incarnation::from_start(start, 0x1234_5678);
+            check("incarnation value", started.get() == (u128::from(raw) << 32 | 0x1234_5678));
+            check("incarnation valid", Incarnation::new(started.get()) == Ok(started));
         }
     }
-    check("stamp invalid", !SequenceStamp::new(1 << 48, 0).is_wire_valid() && !SequenceStamp::new(0, 1 << 80).is_wire_valid());
+    check("incarnation bound", Incarnation::new(1 << 80) == Err(E2eError::IncarnationOutOfRange));
 }
 
 fn smoke_profile1(check: &mut dyn FnMut(&'static str, bool)) {
@@ -249,84 +285,114 @@ fn smoke_profile1(check: &mut dyn FnMut(&'static str, bool)) {
     let declared = [DataId::new(0xdead_beef), id];
     let payload = b"hello-e2e";
     let mut frame = [0u8; 160];
-    let Ok(hdr) = E2eProfile1::protect_origin(id, 42, 1000, 0xabcd_ef01, false, payload) else {
+    let Ok(epoch) = Incarnation::new((1000 << 32) | 0xabcd_ef01) else {
+        check("incarnation", false);
+        return;
+    };
+    let stamp = SequenceStamp::new(counter(42), epoch);
+    let Ok(hdr) = E2eProfile1::protect_origin(OriginKind::Topic, id, stamp, payload) else {
         check("protect topic", false);
         return;
     };
-    check("topic header", matches!(hdr.frame_kind(), FrameKind::Topic) && hdr.byte_len() == 32);
-    check("topic fields", hdr.data_id().raw == id.raw && hdr.declared_extent() == 41);
+    check("topic header", hdr.frame_kind() == FrameKind::Topic && hdr.byte_len() == 32);
+    check("topic fields", hdr.data_id() == id && hdr.declared_extent() == 41);
     let len = assemble(&hdr, payload, &mut frame);
-    let ok = E2eProfile1::verify_serialized(FrameKind::Topic, id, &declared, &frame[..len]);
-    check("topic verify", matches!(ok, Ok(s) if s.counter == 42 && s.incarnation == (1000u128 << 32) | 0xabcd_ef01));
-    check("topic stamp", hdr.stamp().counter == 42 && hdr.stored_crc() == E2eProfile1::stored_crc(FrameKind::Topic, &frame[..len]));
+    let verify = |kind, expected, ids: &[DataId], bytes: &[u8]| {
+        E2eProfile1::verify_serialized(kind, expected, ids, bytes).map(|v| v.stamp())
+    };
+    let view = E2eProfile1::verify_serialized(FrameKind::Topic, id, &declared, &frame[..len]);
+    check("topic verify", view.is_ok_and(|v| v.payload() == payload && v.stamp() == stamp && v.data_id() == id));
+    check("topic stamp", hdr.stamp() == stamp && E2eProfile1::extract_stamp(&frame[..len]) == Some(stamp));
+    check("topic crc", E2eProfile1::stored_crc(FrameKind::Topic, &frame[..len]) == Some(hdr.stored_crc()));
+    check("short stamp", E2eProfile1::extract_stamp(&frame[..23]).is_none());
+    check("short crc", E2eProfile1::stored_crc(FrameKind::Topic, &frame[..31]).is_none());
+    let split = CoveredFrame { frame: &frame[..len], payload };
+    check("split integrity", E2eProfile1::check_integrity(FrameKind::Topic, split).is_ok());
+    let wrong = CoveredFrame { payload: b"hello-e2f", ..split };
+    check("split corrupt", E2eProfile1::check_integrity(FrameKind::Topic, wrong) == Err(E2eError::Corrupt));
     check(
         "topic undeclared",
-        matches!(E2eProfile1::verify_serialized(FrameKind::Topic, id, &[DataId::new(1)], &frame[..len]), Err(E2eError::UndeclaredId)),
+        verify(FrameKind::Topic, id, &[DataId::new(1)], &frame[..len]) == Err(E2eError::UndeclaredId),
     );
     check(
         "topic mismatch",
-        matches!(
-            E2eProfile1::verify_serialized(FrameKind::Topic, DataId::new(0xdead_beef), &declared, &frame[..len]),
-            Err(E2eError::IdentityMismatch)
-        ),
+        verify(FrameKind::Topic, DataId::new(0xdead_beef), &declared, &frame[..len]) == Err(E2eError::IdentityMismatch),
     );
+    let slot = SlotExpectation { route: ReplayRoute::Topic, incarnation: epoch, source_id: id, declared: &declared };
+    let mut window = ReplayWindow::start(counter(40));
     for i in 0..len {
         for bit in [0x01u8, 0x80] {
             let mut bad = frame;
             bad[i] ^= bit;
-            check(
-                "topic corrupt octet",
-                matches!(E2eProfile1::verify_serialized(FrameKind::Topic, id, &declared, &bad[..len]), Err(E2eError::Corrupt)),
-            );
+            check("topic corrupt octet", verify(FrameKind::Topic, id, &declared, &bad[..len]) == Err(E2eError::Corrupt));
+            check("corrupt not admitted", window.admit(slot, &bad[..len]) == Err(AdmitError::Frame(E2eError::Corrupt)));
         }
     }
-    check("topic truncated", E2eProfile1::verify_serialized(FrameKind::Topic, id, &declared, &frame[..len - 1]).is_err());
-    check("counter range", matches!(E2eProfile1::protect_origin(id, 1 << 48, 0, 0, false, b""), Err(E2eError::CounterOutOfRange)));
-    check("start range", matches!(E2eProfile1::protect_origin(id, 0, 1 << 48, 0, true, b""), Err(E2eError::StartOutOfRange)));
+    let Ok(other) = Incarnation::new(epoch.get() + 1) else {
+        check("incarnation", false);
+        return;
+    };
+    let restarted = SlotExpectation { incarnation: other, ..slot };
+    check("other incarnation", window.admit(restarted, &frame[..len]) == Err(AdmitError::OtherIncarnation(epoch)));
+    check("refused frames leave the window", window == ReplayWindow::start(counter(40)));
+    check("admit", window.admit(slot, &frame[..len]).is_ok_and(|a| a.payload() == payload && a.delivery().gap));
+    check("admit moved", window.high() == counter(42));
+    check(
+        "replay refused",
+        window.admit(slot, &frame[..len]) == Err(AdmitError::Replay(ReplayRefusal::Duplicate)),
+    );
+    check("topic truncated", verify(FrameKind::Topic, id, &declared, &frame[..len - 1]).is_err());
     let client = DataId::new(0x99aa_bbcc);
     let server = DataId::new(0x5566_7788);
-    let Ok(req) = E2eProfile1::protect_origin(client, 5, 200, 99, true, b"req") else {
+    let sent = SequenceStamp::new(counter(5), other);
+    let Ok(req) = E2eProfile1::protect_origin(OriginKind::Request, client, sent, b"req") else {
         check("protect request", false);
         return;
     };
-    check("request header", matches!(req.frame_kind(), FrameKind::Request) && req.byte_len() == 48);
+    check("request header", req.frame_kind() == FrameKind::Request && req.byte_len() == 48);
     let rlen = assemble(&req, b"req", &mut frame);
-    check("request method fields", E2eProfile1::check_method_fields(FrameKind::Request, &frame[..rlen]));
-    let Ok(sent) = E2eProfile1::verify_serialized(FrameKind::Request, client, &[client], &frame[..rlen]) else {
-        check("verify request", false);
-        return;
-    };
+    check("verify request", verify(FrameKind::Request, client, &[client], &frame[..rlen]) == Ok(sent));
     for i in 0..rlen {
         let mut bad = frame;
         bad[i] ^= 0x10;
-        check("request corrupt octet", E2eProfile1::verify_serialized(FrameKind::Request, client, &[client], &bad[..rlen]).is_err());
+        check("request corrupt octet", verify(FrameKind::Request, client, &[client], &bad[..rlen]).is_err());
     }
-    // Every response row of a small domain: protect_reply succeeds exactly for the legal rows.
+    // Every response row of a small domain: a row decodes exactly when it is legal, and the
+    // decoded outcome encodes back to the same row through a sealed reply.
     for result in 0..=5u8 {
         for status in [0u16, 1, 3, 9, 10, 11, 16, 17, 65535] {
             for refusal in 0..=9u8 {
-                let rule = row_rule(result, status, refusal);
-                check("response fields", same_error(E2eProfile1::check_response_fields(result, status, refusal), rule));
-                let tuple = E2eProfile1::is_valid_response_tuple(result.into(), status.into(), refusal.into());
-                check("response tuple", tuple == rule.is_ok());
-                let desc = ReplyDescriptor { server_id: server, client_id: client, sent_stamp: sent, result_code: result, status_code: status, refusal_code: refusal };
-                match E2eProfile1::protect_reply(&desc, b"rsp") {
-                    Ok(h) => {
-                        let n = assemble(&h, b"rsp", &mut frame);
-                        let verified = E2eProfile1::verify_serialized(FrameKind::Response, server, &[server], &frame[..n]);
-                        check("reply verify", rule.is_ok() && verified.is_ok() && h.byte_len() == 48);
-                        let expect = ReplyExpectation { client_id: client, sent_stamp: sent, outer_commstatus: i32::from(status) };
-                        check("reply echoes", E2eProfile1::echoes_request(&expect, &frame[..n]));
-                        let negative = ReplyExpectation { outer_commstatus: -1, ..expect };
-                        check("reply negative outer", !E2eProfile1::echoes_request(&negative, &frame[..n]));
-                    }
-                    Err(e) => check("reply refused", same_error(Err(e), rule)),
-                }
+                let row = ResponseFields { result, status, refusal };
+                let decoded = row.decode();
+                check("response fields", decoded.map(|_| ()) == row_rule(result, status, refusal));
+                let Ok(outcome) = decoded else {
+                    continue;
+                };
+                check("row round trip", outcome.to_fields() == row);
+                let reply = ReplyDescriptor { server_id: server, client_id: client, sent_stamp: sent, outcome };
+                let Ok(h) = E2eProfile1::protect_reply(&reply, b"rsp") else {
+                    check("protect reply", false);
+                    continue;
+                };
+                let n = assemble(&h, b"rsp", &mut frame);
+                let Ok(v) = E2eProfile1::verify_serialized(FrameKind::Response, server, &[server], &frame[..n]) else {
+                    check("reply verify", false);
+                    continue;
+                };
+                check("reply outcome", v.reply_outcome() == Some(outcome));
+                check("reply length", h.byte_len() == 48);
+                let outer = UStatusCode::from_raw(i32::from(status));
+                let call = ReplyExpectation { client_id: client, sent_stamp: sent, outer_commstatus: outer };
+                check("reply echoes", v.check_echo(&call).is_ok());
+                let negative = ReplyExpectation { outer_commstatus: UStatusCode::from_raw(-1), ..call };
+                check("reply negative outer", v.check_echo(&negative) == Err(EchoError::StatusMismatch));
+                let wide = ReplyExpectation { outer_commstatus: UStatusCode::from_raw(65_536 + i32::from(status)), ..call };
+                check("reply wide outer", v.check_echo(&wide) == Err(EchoError::StatusMismatch));
             }
         }
     }
-    let stale = ReplyDescriptor { server_id: server, client_id: client, sent_stamp: SequenceStamp::new(0, 1 << 80), result_code: 0, status_code: 0, refusal_code: 0 };
-    check("incarnation range", matches!(E2eProfile1::protect_reply(&stale, b""), Err(E2eError::IncarnationOutOfRange)));
+    let value = ReplyOutcome::Value.to_fields();
+    check("value row", (value.result, value.status, value.refusal) == (0, 0, 0));
     for (kind, size, offset) in [(FrameKind::Topic, 32, 24), (FrameKind::Request, 48, 40), (FrameKind::Response, 48, 40)] {
         check("frame kind sizes", kind.header_size() == size && kind.crc_offset() == offset);
     }

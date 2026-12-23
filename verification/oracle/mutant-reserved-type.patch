@@ -1,0 +1,7 @@
+--- a/src/data_id.rs
++++ b/src/data_id.rs
+@@ -186,3 +186,3 @@
+         }
+-        if self.type_id == 0xffff {
++        if self.type_id == 0xfffe {
+             return Err(EndpointError::ReservedType);

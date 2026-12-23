@@ -15,9 +15,6 @@ open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E
 
 namespace UpWireE2eCore
 set_option linter.unreachableTactic false
-set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
-set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unnecessarySimpa false
 
@@ -120,7 +117,7 @@ theorem sha256_small_sigma0_spec (x : U32) :
   unfold checksum.sha256_small_sigma0
   simp only [lift, bind_ok]
   step as ⟨c, _, hc1⟩
-  simp only [WP.spec_ok, toU_xor, rot_eq x 7#u32 (by decide) (by decide),
+  simp only [toU_xor, rot_eq x 7#u32 (by decide) (by decide),
     rot_eq x 18#u32 (by decide) (by decide), toU_shr x c 3 (by omega) hc1, sig0]
   rfl
 
@@ -130,7 +127,7 @@ theorem sha256_small_sigma1_spec (x : U32) :
   unfold checksum.sha256_small_sigma1
   simp only [lift, bind_ok]
   step as ⟨c, _, hc1⟩
-  simp only [WP.spec_ok, toU_xor, rot_eq x 17#u32 (by decide) (by decide),
+  simp only [toU_xor, rot_eq x 17#u32 (by decide) (by decide),
     rot_eq x 19#u32 (by decide) (by decide), toU_shr x c 10 (by omega) hc1, sig1]
   rfl
 
@@ -179,7 +176,7 @@ theorem sha256_round_constant_spec (i : Usize) (h : i.val < 64) :
   rw [List.getElem!_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hi] at this
   simp only [Option.map_some, Option.getD_some] at this
   rw [this]
-  simp [Array.getElem!_toList, getElem!_def]
+  simp [getElem!_def]
 
 theorem readBE_take4_lt (l : Bytes) : readBE (l.take 4) < 2 ^ 32 := by
   have := readBE_lt (l.take 4)
@@ -201,7 +198,7 @@ theorem sha256_word_at_spec (block : Slice U8) (off : Usize) :
   have h2 : (UScalar.cast UScalarTy.U32 x).bv.toNat = (UScalar.cast UScalarTy.U32 x).val := rfl
   change (UScalar.cast UScalarTy.U32 x).bv.toNat = _
   rw [h2, h1, hx]
-  simp [E2E.field, Nat.toUInt32, UInt32.toNat_ofNat]
+  simp [E2E.field, Nat.toUInt32]
   omega
 
 def schedW (blk : Bytes) (i : Nat) : UInt32 :=
@@ -242,7 +239,7 @@ theorem foldl_congr_mem {α β : Type} (f g : β → α → β) :
 
 theorem getElem!_mapRange (W : Nat → UInt32) (n j : Nat) (h : j < n) :
     ((List.map W (List.range n)).toArray)[j]! = W j := by
-  simp [getElem!_def, h]
+  simp [h]
 
 theorem sched_first (blk : Bytes) :
     (List.range' 0 16).foldl (fun w i => w.push (readBE ((blk.drop (4 * i)).take 4)).toUInt32) #[] =
@@ -290,7 +287,7 @@ theorem specCompress_eq (h : _root_.Array UInt32) (blk : Bytes) :
     specCompress h blk = h.zipWith (· + ·) ((List.range' 0 64).foldl (roundF (schedW blk)) h) := by
   unfold specCompress
   simp only [Id.run, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size, List.forIn_pure_yield_eq_foldl,
-    bind_pure_comp, map_pure, pure_bind, bind_assoc]
+    bind_pure_comp, map_pure]
   simp only [show (16 - 0 + 1 - 1) / 1 = 16 by rfl, show (64 - 16 + 1 - 1) / 1 = 48 by rfl,
     show (64 - 0 + 1 - 1) / 1 = 64 by rfl, sched_first, sched_second]
   show _root_.Array.zipWith _ h _ = _
@@ -458,7 +455,7 @@ def hsA (hs : Array U32 8#usize) : _root_.Array UInt32 := (hs.val.map toU).toArr
 theorem sha256_compress_at_spec (hs : Array U32 8#usize) (bs : Slice U8) (off : Usize) (h : off.val ≤ bs.val.length) :
     checksum.sha256_compress_at hs bs off ⦃ r => hsA r = specCompress (hsA hs) ((oct bs).drop off.val) ⦄ := by
   unfold checksum.sha256_compress_at
-  simp only [core.slice.Slice.get, core.slice.index.SliceIndexRangeFromUsizeSlice,
+  simp only [core.slice.Slice.get,
     core.slice.index.SliceIndexRangeFromUsizeSlice.get]
   have : off.val ≤ bs.length := h
   simp only [this, ↓reduceIte, bind_ok]
@@ -520,7 +517,7 @@ theorem sha256_pad_byte_spec (tail : Slice U8) (bits : U64) (j : Usize) :
     have h' : j.val < tail.val.length := by simpa using h
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq,
       List.getElem?_eq_getElem h', bind_ok, WP.spec_ok]
-    simp [padOct, hl, h', oct, getElem!_def]
+    simp [padOct, h', oct]
   · rename_i h
     split
     · rename_i h2
@@ -570,7 +567,7 @@ theorem sha256_pad_byte_spec (tail : Slice U8) (bits : U64) (j : Usize) :
             have : ¬ j.val < (core.num.Usize.saturating_sub E 8#usize).val := h4
             rw [hsub, hev] at this; exact this
           step with encode_u64_big_endian_spec as ⟨len, hlen⟩
-          simp only [lift, bind_ok, core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
+          simp only [bind_ok, core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
           have hidx : (core.num.Usize.saturating_sub j (core.num.Usize.saturating_sub E 8#usize)).val =
               j.val - (E' - 8) := by
             change (UScalar.saturating_sub _ _).val = _; rw [sat_sub_val, hsub, hev]
@@ -613,7 +610,7 @@ theorem sha256_pad_blocks_loop_spec (tail : Slice U8) (bits : U64) :
       unfold checksum.sha256_pad_blocks_loop.body
       simp [hlt, lift, bind_ok, Array.to_slice_mut, core.slice.Slice.get_mut,
         core.slice.index.Usize.get_mut, Slice.getElem?_Usize_eq, hget]
-    simp only [hbody, bind_assoc, bind_ok]
+    simp only [hbody]
     step with sha256_pad_byte_spec as ⟨slot, hslot⟩
     have hn := usize_succ pos 128 hp128 (by have := usize_max_ge; omega)
     set padded1 := Array.from_slice padded ((Array.to_slice padded).set_opt pos (some slot)) with hp1
@@ -703,7 +700,7 @@ theorem sha256_finish_spec (hs : Array U32 8#usize) (tail : Slice U8) (bits : U6
   simp only [lift, bind_ok]
   step with sha256_compress_at_spec hs (Array.to_slice last) 0#usize (by simp [Array.to_slice]) as ⟨hs1, hhs1⟩
   rw [oct_to_slice, hlast] at hhs1
-  simp only [show (0#usize).val = 0 from rfl, List.drop_zero] at hhs1
+  simp only [List.drop_zero] at hhs1
   have htl : (oct tail).length = tail.val.length := by simp [oct]
   by_cases c : tail.len ≥ 56#usize
   · have c' : 56 ≤ tail.val.length := by scalar_tac
@@ -772,7 +769,7 @@ theorem specSha256_decomp (m : Bytes) :
     intro i hi v
     simp only [List.mem_range'] at hi
     simp only [blockStep]; congr 1
-    rw [List.drop_append, List.drop_take, List.take_append_of_le_length (by simp [hmt]; omega), List.take_take]
+    rw [List.drop_append, List.drop_take, List.take_append_of_le_length (by simp; omega), List.take_take]
     congr 1; omega)]
   generalize (List.range' 0 full).foldl (blockStep m) specInitial = H
   have hdrop : List.drop (64 * full) (m.take (64 * full) ++ padded.take (64 * c)) = padded.take (64 * c) := by
@@ -780,7 +777,7 @@ theorem specSha256_decomp (m : Bytes) :
   by_cases h56 : t.length < 56
   · have hc1 : c = 1 := by rw [hc]; simp [h56]
     rw [hc1] at hdrop ⊢
-    simp only [List.range'_one, List.foldl_cons, List.foldl_nil, hdrop, List.take_take, Nat.min_self,
+    simp only [List.range'_one, List.foldl_cons, List.foldl_nil, hdrop,
       specCompress_take64, digestOf, specFinal, show ¬ (56 ≤ t.length) by omega, ↓reduceIte, ← hpd]
     rw [Nat.mul_one, specCompress_take64]
   · have hc2 : c = 2 := by rw [hc]; simp [h56]
@@ -788,7 +785,7 @@ theorem specSha256_decomp (m : Bytes) :
     have h2 : List.range' full 2 = [full, full + 1] := rfl
     rw [h2]; simp only [List.foldl_cons, List.foldl_nil]
     rw [show 64 * (full + 1) = 64 * full + 64 by ring, ← List.drop_drop, hdrop]
-    simp only [List.take_take, Nat.min_self, specCompress_take64, digestOf, specFinal,
+    simp only [List.take_take, specCompress_take64, digestOf, specFinal,
       show 56 ≤ t.length by omega, ↓reduceIte, ← hpd]
     rw [show 64 * 2 = 128 from rfl, show min 64 128 = 64 from rfl, specCompress_take64,
       List.take_of_length_le (by rw [hlen128])]
@@ -811,7 +808,7 @@ theorem sha256_spec (bs : Slice U8) :
   have hi1v : i1.val = 64 * full.val := by
     rw [hi1, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by scalar_tac)]; ring
   have hle : i1.val ≤ bs.length := by simp; omega
-  simp only [core.slice.Slice.get, core.slice.index.SliceIndexRangeFromUsizeSlice,
+  simp only [core.slice.Slice.get,
     core.slice.index.SliceIndexRangeFromUsizeSlice.get, hle, ↓reduceIte, bind_ok]
   apply WP.spec_mono (sha256_finish_spec hs (bs.drop i1) _)
   intro r hr

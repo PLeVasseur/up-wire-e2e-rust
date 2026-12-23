@@ -1,0 +1,7 @@
+--- a/src/profile1.rs
++++ b/src/profile1.rs
+@@ -268,3 +268,3 @@
+         let status = read_response_fields(self.frame_octets).status;
+-        if status as i32 != expectation.outer_commstatus.raw_code() {
++        if status != expectation.outer_commstatus.raw_code() as u16 {
+             return Err(EchoError::StatusMismatch);

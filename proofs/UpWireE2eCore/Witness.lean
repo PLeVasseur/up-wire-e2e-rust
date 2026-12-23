@@ -4,10 +4,11 @@ import UpWireE2eCoreAllProofs
 /-!
 # Non-vacuity witnesses (A01)
 
-Every A01 obligation (`verification/obligations.json`) is applied to concrete extracted values.
-Each witness's proof term is the obligation applied to those arguments; the two `CanonOf` premises
-(`"veh"` endpoints) are proved by `decide`, so every premise is inhabited and no obligation is
-vacuous. `check-proofs` checks the shape of each witness in its kernel sweep.
+Each of the 122 A01 obligations in `verification/obligations.json` is applied to concrete extracted
+values with inhabited premises (`CanonOf` on `"veh"` endpoints proved by `decide`). Each witness
+certifies the checked concrete application and that its supplied premises are satisfiable; a witness
+alone does not prove that every conditional conclusion fires across all inputs. `check-proofs` checks
+the shape of each witness in its kernel sweep.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -15,6 +16,7 @@ open UPProtocol UPProtocol.Wires
 open UpWireE2eCore UpWireE2eCore.Headline
 
 namespace UpWireE2eCore.Witness
+set_option linter.style.longLine false
 
 /-- `"1234"`. -/
 def bytes4 : Slice U8 := Slice.from [49#u8, 50#u8, 51#u8, 52#u8] (by scalar_tac)
@@ -22,8 +24,6 @@ def bytes4 : Slice U8 := Slice.from [49#u8, 50#u8, 51#u8, 52#u8] (by scalar_tac)
 def bytes5 : Slice U8 := Slice.from [53#u8, 54#u8, 55#u8, 56#u8, 57#u8] (by scalar_tac)
 /-- The canonical authority `"veh"`. -/
 def veh : Slice U8 := Slice.from [118#u8, 101#u8, 104#u8] (by scalar_tac)
-/-- A replay history: one in-order, one late and one duplicate counter. -/
-def hist0 : Slice U64 := Slice.from [13#u64, 11#u64, 12#u64] (by scalar_tac)
 /-- The all-ones initial CRC-64/XZ register. -/
 def crc0 : checksum.Crc64Xz := { register := 18446744073709551615#u64 }
 /-- `"1234"` sealed around `"56789"` with the CRC-64/XZ check value `0x995dc9bbdf1939fa`. -/
@@ -31,18 +31,20 @@ def block0 : checksum.Crc64Block :=
   { header := bytes4, tag := 11051210869376104954#u64, payload := bytes5 }
 /-- A publish source: authority `"veh"`, type `0x1234`, instance 1, major 2, topic `0x8001`. -/
 def src0 : data_id.CanonicalEndpoint :=
-  { authority := veh, type_id := 4660#u64, instance_id := 1#u64, major_version := 2#u64,
-    resource_id := 32769#u64 }
+  { authority := veh, type_id := 4660#u16, instance_id := 1#u16, major_version := 2#u8,
+    resource_id := 32769#u16 }
 /-- The spec view of `src0`. -/
 def srcU0 : E2E.Canonical :=
   { authority := "veh", typeId := 4660, instanceId := 1, major := 2, resource := 32769 }
 /-- An RPC sink: method `7`. -/
 def sink0 : data_id.CanonicalEndpoint :=
-  { authority := veh, type_id := 4660#u64, instance_id := 1#u64, major_version := 2#u64,
-    resource_id := 7#u64 }
+  { authority := veh, type_id := 4660#u16, instance_id := 1#u16, major_version := 2#u8,
+    resource_id := 7#u16 }
 /-- The spec view of `sink0`. -/
 def sinkU0 : E2E.Canonical :=
   { authority := "veh", typeId := 4660, instanceId := 1, major := 2, resource := 7 }
+/-- Publish resources: topic source and route, no sink. -/
+def res0 : data_id.RouteResources := { source := 32769#u16, route := 32769#u16, sink := none }
 
 theorem canonSrc0 : CanonOf src0 srcU0 := by
   simp only [CanonOf, src0, srcU0, oct, veh, Slice.from]; decide
@@ -64,26 +66,54 @@ def digest0 : Array U8 32#usize := Array.repeat 32#usize 7#u8
 def tuple0 : data_id.DataIdTuple :=
   { kind_wire_tag := 1#u8, source_endpoint := enc0,
     route_wire_octets := Array.make 2#usize [128#u8, 1#u8], sink_endpoint := none }
+/-- The eight leading octets of a materialized tuple. -/
+def tupleBytes0 : data_id.DataIdTupleBytes := { octets := Array.repeat 292#usize 0#u8, active_len := 8#usize }
+/-- Counter 42. -/
+def ctr0 : stamp.SequenceCounter := { raw := 42#u64 }
+/-- Start time 1000 ms. -/
+def start0 : stamp.StartMillis := { raw := 1000#u64 }
+/-- Incarnation 7. -/
+def inc0 : stamp.Incarnation := { raw := 7#u128 }
 /-- A wire-valid stamp. -/
-def stamp0 : replay.SequenceStamp := { counter := 42#u64, incarnation := 7#u128 }
+def stamp0 : stamp.SequenceStamp := { counter := ctr0, incarnation := inc0 }
+/-- A replay history: one in-order, one late and one duplicate counter. -/
+def hist0 : Slice stamp.SequenceCounter := Slice.from [⟨13#u64⟩, ⟨11#u64⟩, ⟨12#u64⟩] (by scalar_tac)
 /-- A window at floor 10, high 12, with counters 12 and 10 seen. -/
 def win0 : replay.ReplayWindow := { epoch_floor := 10#u64, high_water := 12#u64, arrival_mask := 5#u64 }
-/-- A delivery decision over `win0`. -/
-def dec0 : replay.ReplayDecision := { window := win0, refusal := none, lost := 0#u64, gap := false }
+/-- A delivery without loss. -/
+def del0 : replay.ReplayDelivery := { lost := 0#u64, gap := false }
+/-- A topic slot for `id0`. -/
+def slot0 : replay.SlotExpectation :=
+  { route := .Topic, incarnation := inc0, source_id := id0, declared := declared0 }
+/-- A view of `"1234"`. The theorems hold for it although no such frame verifies. -/
+def ver0 : profile1.VerifiedPayload := { frame_octets := bytes4, header_kind := .Response }
+/-- An admitted frame over `ver0`. -/
+def adm0 : replay.AdmittedFrame := { verified_frame := ver0, window_delivery := del0 }
+/-- `"1234"` covering `"56789"`. -/
+def cov0 : profile1.CoveredFrame := { frame := bytes4, payload := bytes5 }
 /-- A zeroed topic header. -/
 def hdr0 : profile1.ProtectedHeader := { raw_octets := Array.repeat 48#usize 0#u8, header_kind := .Topic }
+/-- The legal row of an ordinary failure with status 3. -/
+def row0 : response.ResponseFields := { result := 1#u8, status := 3#u16, refusal := 0#u8 }
 /-- A reply expectation for `id0` and `stamp0` with outer status OK. -/
-def exp0 : profile1.ReplyExpectation := { client_id := id0, sent_stamp := stamp0, outer_commstatus := 0#i32 }
-/-- A successful reply descriptor. -/
-def rep0 : profile1.ReplyDescriptor :=
-  { server_id := id0, client_id := id0, sent_stamp := stamp0, result_code := 0#u8,
-    status_code := 0#u16, refusal_code := 0#u8 }
+def exp0 : response.ReplyExpectation := { client_id := id0, sent_stamp := stamp0, outer_commstatus := ⟨0#i32⟩ }
+/-- A reply that reports `InvalidArgument`. -/
+def rep0 : response.ReplyDescriptor :=
+  { server_id := id0, client_id := id0, sent_stamp := stamp0, outcome := .Failed ⟨.InvalidArgument⟩ }
 
-theorem crc64xz_clone_w : type_of% (crc64xz_clone_anchored crc0) :=
-  crc64xz_clone_anchored crc0
+/-! The `*WF` hypotheses hold of these values, so the implications above are not vacuous. -/
 
-theorem crc64xz_initial_w : type_of% (crc64xz_initial_anchored) :=
-  crc64xz_initial_anchored
+theorem stampWF0 : StampWF stamp0 := by
+  constructor <;> simp [CounterWF, IncarnationWF, stamp0, ctr0, inc0]
+theorem startWF0 : StartWF start0 := by simp [StartWF, start0]
+theorem windowWF0 : WindowWF win0 := by constructor <;> simp [win0]
+theorem replyWF0 : ReplyWF rep0 := ⟨stampWF0, by simp [OutcomeWF, rep0, absUCode]⟩
+
+theorem crc64xz_clone_w : type_of% (crc64xz_clone_refines crc0) :=
+  crc64xz_clone_refines crc0
+
+theorem crc64xz_initial_w : type_of% (crc64xz_initial_refines) :=
+  crc64xz_initial_refines
 
 theorem crc64xz_step_bit_w : type_of% (crc64xz_step_bit_refines 5#u64) :=
   crc64xz_step_bit_refines 5#u64
@@ -94,23 +124,23 @@ theorem crc64xz_feed_byte_w : type_of% (crc64xz_feed_byte_refines 5#u64 1#u8) :=
 theorem crc64xz_update_w : type_of% (crc64xz_update_refines crc0 bytes4) :=
   crc64xz_update_refines crc0 bytes4
 
-theorem crc64xz_finalize_w : type_of% (crc64xz_finalize_anchored crc0) :=
-  crc64xz_finalize_anchored crc0
+theorem crc64xz_finalize_w : type_of% (crc64xz_finalize_refines crc0) :=
+  crc64xz_finalize_refines crc0
 
 theorem crc64xz_compute_w : type_of% (crc64xz_compute_refines bytes4) :=
   crc64xz_compute_refines bytes4
 
-theorem crc64xz_compute_pair_w : type_of% (crc64xz_compute_pair_refines bytes4 bytes4) :=
-  crc64xz_compute_pair_refines bytes4 bytes4
+theorem crc64xz_compute_pair_w : type_of% (crc64xz_compute_pair_refines bytes4 bytes5) :=
+  crc64xz_compute_pair_refines bytes4 bytes5
 
 theorem crc64xz_single_octet_fault_w : type_of% (crc64xz_single_octet_fault_refines bytes4 bytes4) :=
   crc64xz_single_octet_fault_refines bytes4 bytes4
 
-theorem crc64block_clone_w : type_of% (crc64block_clone_anchored block0) :=
-  crc64block_clone_anchored block0
+theorem crc64block_clone_w : type_of% (crc64block_clone_refines block0) :=
+  crc64block_clone_refines block0
 
-theorem crc64block_seal_w : type_of% (crc64block_seal_refines bytes4 bytes4) :=
-  crc64block_seal_refines bytes4 bytes4
+theorem crc64block_seal_w : type_of% (crc64block_seal_refines bytes4 bytes5) :=
+  crc64block_seal_refines bytes4 bytes5
 
 theorem crc64block_verify_w : type_of% (crc64block_verify_refines block0) :=
   crc64block_verify_refines block0
@@ -124,29 +154,101 @@ theorem crc64block_serialize_w : type_of% (crc64block_serialize_refines block0) 
 theorem sha256_w : type_of% (sha256_refines bytes4) :=
   sha256_refines bytes4
 
-theorem canonical_endpoint_clone_w : type_of% (canonical_endpoint_clone_anchored src0) :=
-  canonical_endpoint_clone_anchored src0
+theorem sequence_counter_clone_w : type_of% (sequence_counter_clone_refines ctr0) :=
+  sequence_counter_clone_refines ctr0
 
-theorem canonical_endpoint_encode_bytes_w : type_of% (canonical_endpoint_encode_bytes_refines src0 srcU0 canonSrc0) :=
-  canonical_endpoint_encode_bytes_refines src0 srcU0 canonSrc0
+theorem sequence_counter_new_w : type_of% (sequence_counter_new_refines 5#u64) :=
+  sequence_counter_new_refines 5#u64
 
-theorem encoded_endpoint_clone_w : type_of% (encoded_endpoint_clone_anchored enc0) :=
-  encoded_endpoint_clone_anchored enc0
+theorem sequence_counter_get_w : type_of% (sequence_counter_get_refines ctr0) :=
+  sequence_counter_get_refines ctr0
 
-theorem encoded_endpoint_authority_len_w : type_of% (encoded_endpoint_authority_len_anchored enc0) :=
-  encoded_endpoint_authority_len_anchored enc0
+theorem start_millis_clone_w : type_of% (start_millis_clone_refines start0) :=
+  start_millis_clone_refines start0
 
-theorem encoded_endpoint_authority_bytes_w : type_of% (encoded_endpoint_authority_bytes_anchored enc0) :=
-  encoded_endpoint_authority_bytes_anchored enc0
+theorem start_millis_new_w : type_of% (start_millis_new_refines 5#u64) :=
+  start_millis_new_refines 5#u64
 
-theorem encoded_endpoint_field_octets_w : type_of% (encoded_endpoint_field_octets_anchored enc0) :=
-  encoded_endpoint_field_octets_anchored enc0
+theorem start_millis_get_w : type_of% (start_millis_get_refines start0) :=
+  start_millis_get_refines start0
 
-theorem data_id_clone_w : type_of% (data_id_clone_anchored id0) :=
-  data_id_clone_anchored id0
+theorem incarnation_clone_w : type_of% (incarnation_clone_refines inc0) :=
+  incarnation_clone_refines inc0
 
-theorem data_id_new_w : type_of% (data_id_new_anchored 7#u32) :=
-  data_id_new_anchored 7#u32
+theorem incarnation_new_w : type_of% (incarnation_new_refines 5#u128) :=
+  incarnation_new_refines 5#u128
+
+theorem incarnation_from_start_w : type_of% (incarnation_from_start_refines start0 7#u32) :=
+  incarnation_from_start_refines start0 7#u32
+
+theorem incarnation_get_w : type_of% (incarnation_get_refines inc0) :=
+  incarnation_get_refines inc0
+
+theorem sequence_stamp_clone_w : type_of% (sequence_stamp_clone_refines stamp0) :=
+  sequence_stamp_clone_refines stamp0
+
+theorem sequence_stamp_new_w : type_of% (sequence_stamp_new_refines ctr0 inc0) :=
+  sequence_stamp_new_refines ctr0 inc0
+
+theorem refusal_kind_clone_w : type_of% (refusal_kind_clone_refines response.RefusalKind.Stale) :=
+  refusal_kind_clone_refines response.RefusalKind.Stale
+
+theorem refusal_kind_wire_code_w : type_of% (refusal_kind_wire_code_refines response.RefusalKind.Stale) :=
+  refusal_kind_wire_code_refines response.RefusalKind.Stale
+
+theorem refusal_kind_from_wire_code_w : type_of% (refusal_kind_from_wire_code_refines 2#u8) :=
+  refusal_kind_from_wire_code_refines 2#u8
+
+theorem reply_outcome_clone_w : type_of% (reply_outcome_clone_refines response.ReplyOutcome.Value) :=
+  reply_outcome_clone_refines response.ReplyOutcome.Value
+
+theorem reply_outcome_to_fields_w : type_of% (reply_outcome_to_fields_refines response.ReplyOutcome.Value) :=
+  reply_outcome_to_fields_refines response.ReplyOutcome.Value
+
+theorem response_fields_clone_w : type_of% (response_fields_clone_refines row0) :=
+  response_fields_clone_refines row0
+
+theorem response_fields_decode_w : type_of% (response_fields_decode_refines row0) :=
+  response_fields_decode_refines row0
+
+theorem reply_expectation_clone_w : type_of% (reply_expectation_clone_refines exp0) :=
+  reply_expectation_clone_refines exp0
+
+theorem reply_descriptor_clone_w : type_of% (reply_descriptor_clone_refines rep0) :=
+  reply_descriptor_clone_refines rep0
+
+theorem echo_error_clone_w : type_of% (echo_error_clone_refines response.EchoError.StampMismatch) :=
+  echo_error_clone_refines response.EchoError.StampMismatch
+
+theorem canonical_endpoint_clone_w : type_of% (canonical_endpoint_clone_refines src0) :=
+  canonical_endpoint_clone_refines src0
+
+theorem canonical_endpoint_encode_bytes_w : type_of% (canonical_endpoint_encode_bytes_refines src0) :=
+  canonical_endpoint_encode_bytes_refines src0
+
+theorem endpoint_error_clone_w : type_of% (endpoint_error_clone_refines data_id.EndpointError.ReservedType) :=
+  endpoint_error_clone_refines data_id.EndpointError.ReservedType
+
+theorem data_id_error_clone_w : type_of% (data_id_error_clone_refines data_id.DataIdError.UnknownKind) :=
+  data_id_error_clone_refines data_id.DataIdError.UnknownKind
+
+theorem encoded_endpoint_clone_w : type_of% (encoded_endpoint_clone_refines enc0) :=
+  encoded_endpoint_clone_refines enc0
+
+theorem encoded_endpoint_authority_len_w : type_of% (encoded_endpoint_authority_len_refines enc0) :=
+  encoded_endpoint_authority_len_refines enc0
+
+theorem encoded_endpoint_authority_bytes_w : type_of% (encoded_endpoint_authority_bytes_refines enc0) :=
+  encoded_endpoint_authority_bytes_refines enc0
+
+theorem encoded_endpoint_field_octets_w : type_of% (encoded_endpoint_field_octets_refines enc0) :=
+  encoded_endpoint_field_octets_refines enc0
+
+theorem data_id_clone_w : type_of% (data_id_clone_refines id0) :=
+  data_id_clone_refines id0
+
+theorem data_id_new_w : type_of% (data_id_new_refines 7#u32) :=
+  data_id_new_refines 7#u32
 
 theorem data_id_from_digest_w : type_of% (data_id_from_digest_refines digest0) :=
   data_id_from_digest_refines digest0
@@ -154,92 +256,107 @@ theorem data_id_from_digest_w : type_of% (data_id_from_digest_refines digest0) :
 theorem data_id_to_big_endian_w : type_of% (data_id_to_big_endian_refines id0) :=
   data_id_to_big_endian_refines id0
 
-theorem data_id_derive_publish_w : type_of% (data_id_derive_publish_refines src0 5#u64 srcU0 canonSrc0) :=
-  data_id_derive_publish_refines src0 5#u64 srcU0 canonSrc0
+theorem data_id_derive_publish_w : type_of% (data_id_derive_publish_refines src0 5#u16 srcU0 canonSrc0) :=
+  data_id_derive_publish_refines src0 5#u16 srcU0 canonSrc0
 
-theorem data_id_derive_request_w : type_of% (data_id_derive_request_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
-  data_id_derive_request_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0
+theorem data_id_derive_request_w : type_of% (data_id_derive_request_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
+  data_id_derive_request_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0
 
-theorem data_id_derive_response_w : type_of% (data_id_derive_response_refines src0 5#u64 srcU0 canonSrc0) :=
-  data_id_derive_response_refines src0 5#u64 srcU0 canonSrc0
+theorem data_id_derive_response_w : type_of% (data_id_derive_response_refines src0 5#u16 srcU0 canonSrc0) :=
+  data_id_derive_response_refines src0 5#u16 srcU0 canonSrc0
 
-theorem data_id_derive_notification_w : type_of% (data_id_derive_notification_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
-  data_id_derive_notification_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0
+theorem data_id_derive_notification_w : type_of% (data_id_derive_notification_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
+  data_id_derive_notification_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0
 
-theorem data_id_derive_from_wire_tag_w : type_of% (data_id_derive_from_wire_tag_refines 1#u8 src0 5#u64 none srcU0 none canonSrc0 rfl) :=
-  data_id_derive_from_wire_tag_refines 1#u8 src0 5#u64 none srcU0 none canonSrc0 rfl
+theorem data_id_derive_from_wire_tag_w : type_of% (data_id_derive_from_wire_tag_refines 1#u8 src0 5#u16 none srcU0 none canonSrc0 rfl) :=
+  data_id_derive_from_wire_tag_refines 1#u8 src0 5#u16 none srcU0 none canonSrc0 rfl
 
-theorem data_id_tuple_clone_w : type_of% (data_id_tuple_clone_anchored tuple0) :=
-  data_id_tuple_clone_anchored tuple0
+theorem route_resources_clone_w : type_of% (route_resources_clone_refines res0) :=
+  route_resources_clone_refines res0
 
-theorem data_id_tuple_kind_tag_w : type_of% (data_id_tuple_kind_tag_anchored tuple0) :=
-  data_id_tuple_kind_tag_anchored tuple0
+theorem data_id_tuple_clone_w : type_of% (data_id_tuple_clone_refines tuple0) :=
+  data_id_tuple_clone_refines tuple0
 
-theorem data_id_tuple_sender_w : type_of% (data_id_tuple_sender_anchored tuple0) :=
-  data_id_tuple_sender_anchored tuple0
+theorem data_id_tuple_kind_tag_w : type_of% (data_id_tuple_kind_tag_refines tuple0) :=
+  data_id_tuple_kind_tag_refines tuple0
 
-theorem data_id_tuple_route_octets_w : type_of% (data_id_tuple_route_octets_anchored tuple0) :=
-  data_id_tuple_route_octets_anchored tuple0
+theorem data_id_tuple_sender_w : type_of% (data_id_tuple_sender_refines tuple0) :=
+  data_id_tuple_sender_refines tuple0
 
-theorem data_id_tuple_sink_w : type_of% (data_id_tuple_sink_anchored tuple0) :=
-  data_id_tuple_sink_anchored tuple0
+theorem data_id_tuple_route_octets_w : type_of% (data_id_tuple_route_octets_refines tuple0) :=
+  data_id_tuple_route_octets_refines tuple0
 
-theorem data_id_tuple_is_topic_resource_w : type_of% (data_id_tuple_is_topic_resource_anchored 5#u64) :=
-  data_id_tuple_is_topic_resource_anchored 5#u64
+theorem data_id_tuple_sink_w : type_of% (data_id_tuple_sink_refines tuple0) :=
+  data_id_tuple_sink_refines tuple0
 
-theorem data_id_tuple_is_method_resource_w : type_of% (data_id_tuple_is_method_resource_anchored 5#u64) :=
-  data_id_tuple_is_method_resource_anchored 5#u64
+theorem data_id_tuple_is_topic_resource_w : type_of% (data_id_tuple_is_topic_resource_refines 5#u16) :=
+  data_id_tuple_is_topic_resource_refines 5#u16
 
-theorem data_id_tuple_is_valid_wire_resource_domain_w : type_of% (data_id_tuple_is_valid_wire_resource_domain_refines 1#u8 5#u64 5#u64 none none rfl) :=
-  data_id_tuple_is_valid_wire_resource_domain_refines 1#u8 5#u64 5#u64 none none rfl
+theorem data_id_tuple_is_method_resource_w : type_of% (data_id_tuple_is_method_resource_refines 5#u16) :=
+  data_id_tuple_is_method_resource_refines 5#u16
 
-theorem data_id_tuple_for_publish_w : type_of% (data_id_tuple_for_publish_refines src0 5#u64 srcU0 canonSrc0) :=
-  data_id_tuple_for_publish_refines src0 5#u64 srcU0 canonSrc0
+theorem data_id_tuple_check_wire_resources_w : type_of% (data_id_tuple_check_wire_resources_refines 1#u8 res0 none rfl) :=
+  data_id_tuple_check_wire_resources_refines 1#u8 res0 none rfl
 
-theorem data_id_tuple_for_request_w : type_of% (data_id_tuple_for_request_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
-  data_id_tuple_for_request_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0
+theorem data_id_tuple_for_publish_w : type_of% (data_id_tuple_for_publish_refines src0 5#u16 srcU0 canonSrc0) :=
+  data_id_tuple_for_publish_refines src0 5#u16 srcU0 canonSrc0
 
-theorem data_id_tuple_for_response_w : type_of% (data_id_tuple_for_response_refines src0 5#u64 srcU0 canonSrc0) :=
-  data_id_tuple_for_response_refines src0 5#u64 srcU0 canonSrc0
+theorem data_id_tuple_for_request_w : type_of% (data_id_tuple_for_request_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
+  data_id_tuple_for_request_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0
 
-theorem data_id_tuple_for_notification_w : type_of% (data_id_tuple_for_notification_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
-  data_id_tuple_for_notification_refines src0 5#u64 sink0 srcU0 sinkU0 canonSrc0 canonSink0
+theorem data_id_tuple_for_response_w : type_of% (data_id_tuple_for_response_refines src0 5#u16 srcU0 canonSrc0) :=
+  data_id_tuple_for_response_refines src0 5#u16 srcU0 canonSrc0
 
-theorem data_id_tuple_from_wire_tag_w : type_of% (data_id_tuple_from_wire_tag_refines 1#u8 src0 5#u64 none srcU0 none canonSrc0 rfl) :=
-  data_id_tuple_from_wire_tag_refines 1#u8 src0 5#u64 none srcU0 none canonSrc0 rfl
+theorem data_id_tuple_for_notification_w : type_of% (data_id_tuple_for_notification_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0) :=
+  data_id_tuple_for_notification_refines src0 5#u16 sink0 srcU0 sinkU0 canonSrc0 canonSink0
+
+theorem data_id_tuple_from_wire_tag_w : type_of% (data_id_tuple_from_wire_tag_refines 1#u8 src0 5#u16 none srcU0 none canonSrc0 rfl) :=
+  data_id_tuple_from_wire_tag_refines 1#u8 src0 5#u16 none srcU0 none canonSrc0 rfl
 
 theorem data_id_tuple_materialize_w : type_of% (data_id_tuple_materialize_refines tuple0) :=
   data_id_tuple_materialize_refines tuple0
 
+theorem data_id_tuple_bytes_as_bytes_w : type_of% (data_id_tuple_bytes_as_bytes_refines tupleBytes0) :=
+  data_id_tuple_bytes_as_bytes_refines tupleBytes0
+
 theorem data_id_tuple_derive_id_w : type_of% (data_id_tuple_derive_id_refines tuple0) :=
   data_id_tuple_derive_id_refines tuple0
 
-theorem replay_route_clone_w : type_of% (replay_route_clone_anchored replay.ReplayRoute.Request) :=
-  replay_route_clone_anchored replay.ReplayRoute.Request
+theorem replay_route_clone_w : type_of% (replay_route_clone_refines replay.ReplayRoute.Request) :=
+  replay_route_clone_refines replay.ReplayRoute.Request
 
-theorem replay_refusal_clone_w : type_of% (replay_refusal_clone_anchored replay.ReplayRefusal.Stale) :=
-  replay_refusal_clone_anchored replay.ReplayRefusal.Stale
+theorem replay_route_frame_kind_w : type_of% (replay_route_frame_kind_refines replay.ReplayRoute.Request) :=
+  replay_route_frame_kind_refines replay.ReplayRoute.Request
 
-theorem replay_refusal_wire_code_w : type_of% (replay_refusal_wire_code_refines replay.ReplayRefusal.Stale) :=
-  replay_refusal_wire_code_refines replay.ReplayRefusal.Stale
+theorem replay_refusal_clone_w : type_of% (replay_refusal_clone_refines replay.ReplayRefusal.Stale) :=
+  replay_refusal_clone_refines replay.ReplayRefusal.Stale
 
-theorem sequence_stamp_clone_w : type_of% (sequence_stamp_clone_anchored stamp0) :=
-  sequence_stamp_clone_anchored stamp0
+theorem replay_refusal_refusal_kind_w : type_of% (replay_refusal_refusal_kind_refines replay.ReplayRefusal.Stale) :=
+  replay_refusal_refusal_kind_refines replay.ReplayRefusal.Stale
 
-theorem sequence_stamp_new_w : type_of% (sequence_stamp_new_refines 5#u64 9#u128) :=
-  sequence_stamp_new_refines 5#u64 9#u128
+theorem replay_delivery_clone_w : type_of% (replay_delivery_clone_refines del0) :=
+  replay_delivery_clone_refines del0
 
-theorem sequence_stamp_is_wire_valid_w : type_of% (sequence_stamp_is_wire_valid_anchored stamp0) :=
-  sequence_stamp_is_wire_valid_anchored stamp0
+theorem slot_expectation_clone_w : type_of% (slot_expectation_clone_refines slot0) :=
+  slot_expectation_clone_refines slot0
 
-theorem sequence_stamp_from_parts_w : type_of% (sequence_stamp_from_parts_refines 5#u64 5#u64 7#u32) :=
-  sequence_stamp_from_parts_refines 5#u64 5#u64 7#u32
+theorem admitted_frame_clone_w : type_of% (admitted_frame_clone_refines adm0) :=
+  admitted_frame_clone_refines adm0
 
-theorem replay_window_clone_w : type_of% (replay_window_clone_anchored win0) :=
-  replay_window_clone_anchored win0
+theorem admitted_frame_verified_w : type_of% (admitted_frame_verified_refines adm0) :=
+  admitted_frame_verified_refines adm0
 
-theorem replay_window_start_w : type_of% (replay_window_start_refines 5#u64) :=
-  replay_window_start_refines 5#u64
+theorem admitted_frame_payload_w : type_of% (admitted_frame_payload_refines adm0) :=
+  admitted_frame_payload_refines adm0
+
+theorem admitted_frame_delivery_w : type_of% (admitted_frame_delivery_refines adm0) :=
+  admitted_frame_delivery_refines adm0
+
+theorem admit_error_clone_w : type_of% (admit_error_clone_refines (replay.AdmitError.Frame .Corrupt)) :=
+  admit_error_clone_refines (replay.AdmitError.Frame .Corrupt)
+
+theorem replay_window_start_w : type_of% (replay_window_start_refines ctr0) :=
+  replay_window_start_refines ctr0
 
 theorem replay_window_floor_w : type_of% (replay_window_floor_refines win0) :=
   replay_window_floor_refines win0
@@ -256,11 +373,14 @@ theorem replay_window_is_seen_w : type_of% (replay_window_is_seen_refines win0 5
 theorem replay_window_evicted_w : type_of% (replay_window_evicted_refines win0 5#u64) :=
   replay_window_evicted_refines win0 5#u64
 
-theorem replay_window_judge_w : type_of% (replay_window_judge_refines win0 replay.ReplayRoute.Request 5#u64) :=
-  replay_window_judge_refines win0 replay.ReplayRoute.Request 5#u64
+theorem replay_window_judge_w : type_of% (replay_window_judge_refines win0 replay.ReplayRoute.Request ctr0) :=
+  replay_window_judge_refines win0 replay.ReplayRoute.Request ctr0
 
-theorem replay_window_is_missing_w : type_of% (replay_window_is_missing_refines win0 5#u64) :=
-  replay_window_is_missing_refines win0 5#u64
+theorem replay_window_admit_w : type_of% (replay_window_admit_refines win0 slot0 bytes4) :=
+  replay_window_admit_refines win0 slot0 bytes4
+
+theorem replay_window_is_missing_w : type_of% (replay_window_is_missing_refines win0 ctr0) :=
+  replay_window_is_missing_refines win0 ctr0
 
 theorem replay_window_pending_holes_w : type_of% (replay_window_pending_holes_refines win0) :=
   replay_window_pending_holes_refines win0
@@ -268,11 +388,8 @@ theorem replay_window_pending_holes_w : type_of% (replay_window_pending_holes_re
 theorem replay_window_apply_history_w : type_of% (replay_window_apply_history_refines win0 replay.ReplayRoute.Request hist0) :=
   replay_window_apply_history_refines win0 replay.ReplayRoute.Request hist0
 
-theorem replay_decision_clone_w : type_of% (replay_decision_clone_anchored dec0) :=
-  replay_decision_clone_anchored dec0
-
-theorem frame_kind_clone_w : type_of% (frame_kind_clone_anchored profile1.FrameKind.Topic) :=
-  frame_kind_clone_anchored profile1.FrameKind.Topic
+theorem frame_kind_clone_w : type_of% (frame_kind_clone_refines profile1.FrameKind.Topic) :=
+  frame_kind_clone_refines profile1.FrameKind.Topic
 
 theorem frame_kind_header_size_w : type_of% (frame_kind_header_size_refines profile1.FrameKind.Topic) :=
   frame_kind_header_size_refines profile1.FrameKind.Topic
@@ -280,14 +397,20 @@ theorem frame_kind_header_size_w : type_of% (frame_kind_header_size_refines prof
 theorem frame_kind_crc_offset_w : type_of% (frame_kind_crc_offset_refines profile1.FrameKind.Topic) :=
   frame_kind_crc_offset_refines profile1.FrameKind.Topic
 
-theorem e2e_error_clone_w : type_of% (e2e_error_clone_anchored profile1.E2eError.Corrupt) :=
-  e2e_error_clone_anchored profile1.E2eError.Corrupt
+theorem origin_kind_clone_w : type_of% (origin_kind_clone_refines profile1.OriginKind.Request) :=
+  origin_kind_clone_refines profile1.OriginKind.Request
 
-theorem protected_header_clone_w : type_of% (protected_header_clone_anchored hdr0) :=
-  protected_header_clone_anchored hdr0
+theorem origin_kind_frame_kind_w : type_of% (origin_kind_frame_kind_refines profile1.OriginKind.Request) :=
+  origin_kind_frame_kind_refines profile1.OriginKind.Request
 
-theorem protected_header_frame_kind_w : type_of% (protected_header_frame_kind_anchored hdr0) :=
-  protected_header_frame_kind_anchored hdr0
+theorem e2e_error_clone_w : type_of% (e2e_error_clone_refines profile1.E2eError.Corrupt) :=
+  e2e_error_clone_refines profile1.E2eError.Corrupt
+
+theorem protected_header_clone_w : type_of% (protected_header_clone_refines hdr0) :=
+  protected_header_clone_refines hdr0
+
+theorem protected_header_frame_kind_w : type_of% (protected_header_frame_kind_refines hdr0) :=
+  protected_header_frame_kind_refines hdr0
 
 theorem protected_header_byte_len_w : type_of% (protected_header_byte_len_refines hdr0) :=
   protected_header_byte_len_refines hdr0
@@ -301,17 +424,35 @@ theorem protected_header_data_id_w : type_of% (protected_header_data_id_refines 
 theorem protected_header_declared_extent_w : type_of% (protected_header_declared_extent_refines hdr0) :=
   protected_header_declared_extent_refines hdr0
 
-theorem protected_header_stamp_w : type_of% (protected_header_stamp_refines hdr0) :=
-  protected_header_stamp_refines hdr0
-
 theorem protected_header_stored_crc_w : type_of% (protected_header_stored_crc_refines hdr0) :=
   protected_header_stored_crc_refines hdr0
 
-theorem reply_expectation_clone_w : type_of% (reply_expectation_clone_anchored exp0) :=
-  reply_expectation_clone_anchored exp0
+theorem protected_header_stamp_w : type_of% (protected_header_stamp_refines hdr0) :=
+  protected_header_stamp_refines hdr0
 
-theorem reply_descriptor_clone_w : type_of% (reply_descriptor_clone_anchored rep0) :=
-  reply_descriptor_clone_anchored rep0
+theorem verified_payload_clone_w : type_of% (verified_payload_clone_refines ver0) :=
+  verified_payload_clone_refines ver0
+
+theorem verified_payload_payload_w : type_of% (verified_payload_payload_refines ver0) :=
+  verified_payload_payload_refines ver0
+
+theorem verified_payload_frame_kind_w : type_of% (verified_payload_frame_kind_refines ver0) :=
+  verified_payload_frame_kind_refines ver0
+
+theorem verified_payload_data_id_w : type_of% (verified_payload_data_id_refines ver0) :=
+  verified_payload_data_id_refines ver0
+
+theorem verified_payload_stamp_w : type_of% (verified_payload_stamp_refines ver0) :=
+  verified_payload_stamp_refines ver0
+
+theorem verified_payload_reply_outcome_w : type_of% (verified_payload_reply_outcome_refines ver0) :=
+  verified_payload_reply_outcome_refines ver0
+
+theorem verified_payload_check_echo_w : type_of% (verified_payload_check_echo_refines ver0 exp0) :=
+  verified_payload_check_echo_refines ver0 exp0
+
+theorem covered_frame_clone_w : type_of% (covered_frame_clone_refines cov0) :=
+  covered_frame_clone_refines cov0
 
 theorem e2e_profile1_stored_crc_w : type_of% (e2e_profile1_stored_crc_refines profile1.FrameKind.Topic bytes4) :=
   e2e_profile1_stored_crc_refines profile1.FrameKind.Topic bytes4
@@ -319,17 +460,8 @@ theorem e2e_profile1_stored_crc_w : type_of% (e2e_profile1_stored_crc_refines pr
 theorem e2e_profile1_extract_stamp_w : type_of% (e2e_profile1_extract_stamp_refines bytes4) :=
   e2e_profile1_extract_stamp_refines bytes4
 
-theorem e2e_profile1_is_valid_response_tuple_w : type_of% (e2e_profile1_is_valid_response_tuple_refines 9#u128 9#u128 9#u128) :=
-  e2e_profile1_is_valid_response_tuple_refines 9#u128 9#u128 9#u128
-
-theorem e2e_profile1_check_response_fields_w : type_of% (e2e_profile1_check_response_fields_refines 1#u8 0#u16 1#u8) :=
-  e2e_profile1_check_response_fields_refines 1#u8 0#u16 1#u8
-
-theorem e2e_profile1_check_method_fields_w : type_of% (e2e_profile1_check_method_fields_refines profile1.FrameKind.Topic bytes4) :=
-  e2e_profile1_check_method_fields_refines profile1.FrameKind.Topic bytes4
-
-theorem e2e_profile1_check_integrity_w : type_of% (e2e_profile1_check_integrity_refines profile1.FrameKind.Topic bytes4 bytes4 true) :=
-  e2e_profile1_check_integrity_refines profile1.FrameKind.Topic bytes4 bytes4 true
+theorem e2e_profile1_check_integrity_w : type_of% (e2e_profile1_check_integrity_refines profile1.FrameKind.Topic cov0) :=
+  e2e_profile1_check_integrity_refines profile1.FrameKind.Topic cov0
 
 theorem e2e_profile1_classify_id_w : type_of% (e2e_profile1_classify_id_refines id0 declared0 id0) :=
   e2e_profile1_classify_id_refines id0 declared0 id0
@@ -337,11 +469,8 @@ theorem e2e_profile1_classify_id_w : type_of% (e2e_profile1_classify_id_refines 
 theorem e2e_profile1_verify_serialized_w : type_of% (e2e_profile1_verify_serialized_refines profile1.FrameKind.Topic id0 declared0 bytes4) :=
   e2e_profile1_verify_serialized_refines profile1.FrameKind.Topic id0 declared0 bytes4
 
-theorem e2e_profile1_echoes_request_w : type_of% (e2e_profile1_echoes_request_refines exp0 bytes4) :=
-  e2e_profile1_echoes_request_refines exp0 bytes4
-
-theorem e2e_profile1_protect_origin_w : type_of% (e2e_profile1_protect_origin_refines id0 5#u64 5#u64 7#u32 true bytes4) :=
-  e2e_profile1_protect_origin_refines id0 5#u64 5#u64 7#u32 true bytes4
+theorem e2e_profile1_protect_origin_w : type_of% (e2e_profile1_protect_origin_refines profile1.OriginKind.Request id0 stamp0 bytes4) :=
+  e2e_profile1_protect_origin_refines profile1.OriginKind.Request id0 stamp0 bytes4
 
 theorem e2e_profile1_protect_reply_w : type_of% (e2e_profile1_protect_reply_refines rep0 bytes4) :=
   e2e_profile1_protect_reply_refines rep0 bytes4

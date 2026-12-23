@@ -6,7 +6,7 @@ import UPProtocol.Spec.Wires.Identity
 import UPProtocol.Spec.Wires.Window
 
 /-!
-# G10 Lean runner for up-wire-e2e C2 (up-verify-harness `check-oracle`)
+# G10 Lean runner for up-wire-e2e C3 (up-verify-harness `check-oracle`)
 
 Evaluates the pinned spec (`695061f8`) directly: `Safety.{crc,sealBlock,covered,serialize}`,
 `E2E.{crc,sha256,stored,stamp,resourceDomain,canonicalTuple,originHeader,checkResponseFields,
@@ -15,13 +15,16 @@ No Aeneas model is imported.
 
 The structured inputs are derived from the primitive vector arguments with the same arithmetic as
 `../runner.rs`, and the derived values are printed, so both constructions are cross-checked.
-Five decisions are mirrored here rather than called, because the spec states them as
-propositions or as a composition the crate realises in one step:
+These decisions are mirrored here rather than called, because the spec states them as propositions,
+as a composition the crate realises in one step, or without naming a cause:
 * `crc` `fault`: equal length and exactly one differing octet (`Safety.OctetFault`);
 * `stamp`: the 48-bit bounds of `E2E.Stamp`'s counter and start fields;
 * `p1_origin` / `p1_reply` `result`: the extent, counter, start and incarnation checks run in the
   crate's order before `E2E.originHeader` / `E2E.replyHeader`;
-* `replay` `missing`: an in-window clear bit above the floor (`Replay.bit`).
+* `replay` `missing`: an in-window clear bit above the floor (`Replay.bit`);
+* `field`: a stamp needs 24 octets and a stored CRC the whole header;
+* `dataid` `why`: the first failing rule of `E2E.resourceDomain`, then of `E2E.uriBytes`;
+* `admit`: `E2E.verifySerialized`, then the incarnation, then `Replay.judge` on the same window.
 -/
 
 open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E UPProtocol.Wires.Replay
@@ -127,8 +130,12 @@ def opField (a : List String) : String :=
   let frame := octets (unhex a[0]!)
   let k := num a[1]!
   let st := E2E.stamp frame
-  let branch := if k = 0 then "topic" else if k = 1 then "request" else "response"
-  s!"stored={padHex 16 (E2E.stored (frameKind k) frame)}\tcounter={padHex 16 st.counter}\tincarnation={padHex 32 st.incarnation}\tbranch={branch}"
+  let short := frame.length < 24
+  let branch := if short then "short" else if k = 0 then "topic" else if k = 1 then "request" else "response"
+  let stored := if frame.length < headerSize (frameKind k) then "none" else padHex 16 (E2E.stored (frameKind k) frame)
+  let counter := if short then "none" else padHex 16 st.counter
+  let incarnation := if short then "none" else padHex 32 st.incarnation
+  s!"stored={stored}\tcounter={counter}\tincarnation={incarnation}\tbranch={branch}"
 
 def topicRes (n : Nat) : Nat := 0x8000 + n % 0x7fff
 def methodRes (n : Nat) : Nat := 1 + n % 0x7fff
@@ -157,6 +164,31 @@ def messageType (n : Nat) : UMessageType :=
 /-- Strict UTF-8 decoding: invalid sequences are `none`, never coerced to `""`. -/
 def utf8? (bs : List Nat) : Option String := String.fromUTF8? (ByteArray.mk (u8s bs).toArray)
 
+/-- First failing resource rule, in the crate's order. The accepted case is checked against
+`E2E.resourceDomain` itself. -/
+def domainWhy (kind src route : Nat) (sink : Option Nat) : String :=
+  let topic := fun n => decide (0x8000 ≤ n ∧ n < 0xffff)
+  let method := fun n => decide (1 ≤ n ∧ n ≤ 0x7fff)
+  let rules := fun (s r k : Bool) => if !s then "source" else if !r then "route" else if !k then "sink" else "ok"
+  match kind, sink with
+  | 1, none => rules (topic src) (topic route) true
+  | 3, none => rules (method src) (method route) true
+  | 4, some d => rules (topic src) (topic route) (d = 0)
+  | 2, some d => rules (src = 0) (method route) (method d)
+  | 1, _ | 3, _ => "extra_sink"
+  | 2, _ | 4, _ => "missing_sink"
+  | _, _ => "kind"
+
+/-- First failing endpoint rule, on the raw authority octets. -/
+def endpointWhy (auth : List Nat) (ty inst major res : Nat) : String :=
+  if auth.length > 128 then "long"
+  else if auth.any (· ≥ 128) then "ascii"
+  else if ty = 0xffff then "type"
+  else if inst = 0 ∨ inst = 0xffff then "instance"
+  else if major = 0xff then "major"
+  else if res = 0xffff then "resource"
+  else "ok"
+
 def opDataid (a : List String) : String :=
   let kind := num a[0]!
   let (src, route, sinkRes) := shapeOf kind (num a[1]!) (num a[7]!) (num a[8]!) (num a[9]!) (num a[10]! == 1)
@@ -171,6 +203,16 @@ def opDataid (a : List String) : String :=
         let ka ← utf8? (unhex a[3]!)
         pure (some (⟨ka, num a[4]!, num a[5]!, num a[6]!, r⟩ : Canonical))
     E2E.canonicalTuple k srcU route sinkU
+  let why :=
+    let dw := domainWhy kind src route sinkRes
+    if dw ≠ "ok" then dw
+    else
+      let ep := fun auth res => endpointWhy (unhex auth) (num a[4]!) (num a[5]!) (num a[6]!) res
+      let sw := ep a[2]! src
+      if sw ≠ "ok" then "source_" ++ sw
+      else match sinkRes with
+        | none => "ok"
+        | some r => let kw := ep a[3]! r; if kw ≠ "ok" then "sink_" ++ kw else "ok"
   let idStr := match tuple with
     | none => "none"
     | some t => padHex 8 (readBE ((E2E.sha256 t).take 4))
@@ -182,19 +224,21 @@ def opDataid (a : List String) : String :=
     | none => "none"
     | some _ => if kind = 1 then "pub" else if kind = 2 then "req" else if kind = 3 then "res" else "not"
   let sinkStr := match sinkRes with | none => "-" | some r => toString r
-  s!"src={src}\troute={route}\tsink={sinkStr}\tdomain={bit01 dom}\ttuple={tupleStr}\tid={idStr}\tgeneric={idStr}\ttyped={typed}\ttyped_tuple={typed}\tbranch={branch}"
+  s!"src={src}\troute={route}\tsink={sinkStr}\tdomain={bit01 dom}\twhy={why}\ttuple={tupleStr}\tid={idStr}\tgeneric={idStr}\ttyped={typed}\ttyped_tuple={typed}\tbranch={branch}"
 
 def opStamp (a : List String) : String :=
   let c := num a[0]!
   let st := num a[1]!
   let inc := st * 2 ^ 32 + num a[2]!
-  let valid := bit01 (decide (c < 2 ^ 48 ∧ inc < 2 ^ 80))
+  let counterOk := bit01 (decide (c < 2 ^ 48))
+  let incarnationOk := bit01 (decide (inc < 2 ^ 80))
   if c < 2 ^ 48 ∧ st < 2 ^ 48 then
     let s : Stamp := ⟨c, inc⟩
-    s!"stamp={padHex 16 s.counter}:{padHex 32 s.incarnation}\tvalid={valid}\tbranch=some"
-  else s!"stamp=none\tvalid={valid}\tbranch=none"
+    s!"stamp={padHex 16 s.counter}:{padHex 32 s.incarnation}\tcounter_ok={counterOk}\tincarnation_ok={incarnationOk}\tbranch=some"
+  else s!"stamp=none\tcounter_ok={counterOk}\tincarnation_ok={incarnationOk}\tbranch=none"
 
-def satAdd (a b : Nat) : Nat := min (a + b) (2 ^ 64 - 1)
+/-- Walks saturate at the largest 48-bit counter. -/
+def satAdd (a b : Nat) : Nat := min (a + b) (2 ^ 48 - 1)
 
 /-- `replay`: the counter walk encoded by `ops` (one step per byte) and the final high counter. -/
 def walk (start : Nat) (ops : List Nat) : List Nat × Nat :=
@@ -216,6 +260,11 @@ def walk (start : Nat) (ops : List Nat) : List Nat × Nat :=
 def maskOf (w : Window) : Nat :=
   (List.range 64).foldl (fun acc i => if bit w i then acc + 2 ^ i else acc) 0
 
+/-- One judged counter: cause, wire code, loss, gap and whether the window is unchanged. -/
+def judgedStr (w : Window) (j : Judgment) : String :=
+  let wc := match j.refusal.bind refusalKind with | none => "-" | some n => toString n
+  s!"{causeStr j.refusal}:{wc}:{j.lost}:{bit01 j.gap}:{bit01 (decide (j.window = w))}"
+
 def opReplay (a : List String) : String :=
   let route : Route := if num a[0]! = 1 then .request else .topic
   let start := num a[1]!
@@ -225,8 +274,7 @@ def opReplay (a : List String) : String :=
   let (stepsRev, w, causes) := seq.foldl (fun (acc : List String × Window × List (Option Cause)) c =>
     let (steps, w, causes) := acc
     let j := judge route w c
-    let wc := match j.refusal.bind refusalKind with | none => "-" | some n => toString n
-    (s!"{causeStr j.refusal}:{wc}:{j.lost}:{bit01 j.gap}" :: steps, j.window, j.refusal :: causes))
+    (judgedStr w j :: steps, j.window, j.refusal :: causes))
     ([], w0, [])
   let has := fun (x : Cause) => causes.contains (some x)
   let branch := if has .lateTopic then "late" else if has .duplicate then "dup"
@@ -259,6 +307,44 @@ def verifyBoth (k : Kind) (exp : Nat) (decl : List Nat) (frame : Bytes) (flip : 
     | none => s!"{padHex 16 st.counter}:{padHex 32 st.incarnation}"
     | some _ => "-"
   (s!"{faultStr v1}\tstamp={stamp}", faultStr (verifySerialized k ⟨exp, decl⟩ (flipAt frame flip)))
+
+/-- `admit`: seal each counter of the walk, damage it as `tam` says and offer it to one window. -/
+def opAdmit (a : List String) : String :=
+  let rpc := num a[0]! == 1
+  let route : Route := if rpc then .request else .topic
+  let start := num a[1]!
+  let (seq, _) := walk start (unhex a[2]!)
+  let tam := unhex a[3]!
+  let id := num a[4]!
+  let step := fun (acc : List String × Window × String) (ic : Nat × Nat) =>
+    let (steps, w, _) := acc
+    let (i, c) := ic
+    let t := tam.getD i 0
+    let mode := t % 8
+    let pay := octets [i, t]
+    let inc := if mode = 5 then 8 else 7
+    let o : Origin := ⟨BitVec.ofNat 32 id, BitVec.ofNat 48 c, 0, BitVec.ofNat 32 inc⟩
+    let front := originHeader o (BitVec.ofNat 32 (headerSize route.kind + pay.length)) rpc
+    let sealed := front ++ writeBE 8 (E2E.crc (front ++ pay)).toNat ++ pay
+    let frame := if mode = 4 then flipAt sealed ((t / 8) % sealed.length : Nat) else sealed
+    let expected := if mode = 7 then id ^^^ 1 else id
+    let declared := if mode = 6 then [id ^^^ 1] else [id, id ^^^ 1]
+    match verifySerialized route.kind ⟨expected, declared⟩ frame with
+    | some f => (s!"{faultStr (some f)}:1" :: steps, w, faultStr (some f))
+    | none =>
+      let st := E2E.stamp frame
+      if st.incarnation ≠ 7 then (s!"epoch{st.incarnation}:1" :: steps, w, "incarnation")
+      else
+        let j := judge route w st.counter
+        let label := match j.refusal with
+          | none => "delivered"
+          | some .lateTopic => "late"
+          | some .duplicate => "dup"
+          | some _ => "refused"
+        (judgedStr w j :: steps, j.window, label)
+  let (stepsRev, w, last) := ((List.range seq.length).zip seq).foldl step ([], Replay.start start, "empty")
+  let stepStr := if stepsRev.isEmpty then "-" else ",".intercalate stepsRev.reverse
+  s!"steps={stepStr}\tfloor={w.floor}\thigh={w.high}\tmask={padHex 16 (maskOf w)}\tbranch={last}"
 
 def opP1Origin (a : List String) : String :=
   let id := num a[0]!
@@ -320,8 +406,15 @@ def opP1Reply (a : List String) : String :=
     let hdr := front ++ writeBE 8 (E2E.crc (front ++ pay)).toNat
     let frame := hdr ++ pay
     let (v1, v2) := verifyBoth .response exp decl frame (int a[8]!)
-    let echo := echoes ⟨cli, ⟨c, inc⟩, outer⟩ frame
-    s!"{row}\tfields={fields}\tresult=ok\theader={hexOf (natsOf hdr)}\tverify={v1}\techoes={bit01 echo}\tflipped={v2}\tbranch={(v1.splitOn "\t").headD ""}"
+    let (viewOk, outcomeEq, echoEq) :=
+      match E2E.verifySerialized .response ⟨srv, [srv]⟩ frame with
+      | some _ => ("0", "na", "na")
+      | none =>
+        let actual := (E2E.field frame 29 1, E2E.field frame 30 2, E2E.field frame 32 1)
+        let sameOutcome := decide (actual = (res, st, rf))
+        let sameEcho := E2E.echoes ⟨cli, ⟨c, inc⟩, outer⟩ frame
+        ("1", bit01 sameOutcome, bit01 sameEcho)
+    s!"{row}\tfields={fields}\tresult=ok\theader={hexOf (natsOf hdr)}\tverify={v1}\tview_ok={viewOk}\toutcome_eq={outcomeEq}\techo_eq={echoEq}\tflipped={v2}\tbranch={(v1.splitOn "\t").headD ""}"
 
 def evalLine (line : String) : Option String :=
   match line.splitOn "\t" with
@@ -333,6 +426,7 @@ def evalLine (line : String) : Option String :=
       | "dataid" => opDataid args
       | "stamp" => opStamp args
       | "replay" => opReplay args
+      | "admit" => opAdmit args
       | "p1_origin" => opP1Origin args
       | "p1_reply" => opP1Reply args
       | _ => "unknown=1\tbranch=unknown"

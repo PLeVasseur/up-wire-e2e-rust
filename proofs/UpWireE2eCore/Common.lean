@@ -14,7 +14,6 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unnecessarySimpa false
 
@@ -302,7 +301,7 @@ theorem read_big_endian_field_loop_spec (width : Usize) (tail : Slice U8) :
     by_cases hin : idx.val < tail.length
     · have hlt : idx.val < tail.val.length := hin
       simp only [checksum.read_big_endian_field_loop.body, hjw, ↓reduceIte, core.slice.Slice.get,
-        core.slice.index.SliceIndexUsizeSlice, core.slice.index.Usize.get,
+        core.slice.index.Usize.get,
         Slice.getElem?_Usize_eq, List.getElem?_eq_getElem hlt, bind_ok, lift]
       have hsucc := usize_succ idx width.val (by scalar_tac) (by scalar_tac)
       have ih := read_big_endian_field_loop_spec width tail k
@@ -316,12 +315,12 @@ theorem read_big_endian_field_loop_spec (width : Usize) (tail : Slice U8) :
           apply BitVec.eq_of_toNat_eq
           simp [oct, BitVec.toNat_mul, BitVec.toNat_add])
       simp only [checksum.read_big_endian_field_loop, checksum.read_big_endian_field_loop.body,
-        core.slice.Slice.get, core.slice.index.SliceIndexUsizeSlice, core.slice.index.Usize.get,
+        core.slice.Slice.get, core.slice.index.Usize.get,
         Slice.getElem?_Usize_eq, bind_ok, lift] at ih
       exact ih
     · have hlt : ¬ idx.val < tail.val.length := hin
       simp only [checksum.read_big_endian_field_loop.body, hjw, ↓reduceIte, core.slice.Slice.get,
-        core.slice.index.SliceIndexUsizeSlice, core.slice.index.Usize.get,
+        core.slice.index.Usize.get,
         Slice.getElem?_Usize_eq, List.getElem?_eq_none (by omega : tail.val.length ≤ idx.val), bind_ok,
         WP.spec_ok]
       rw [hacc, List.take_of_length_le (by simp [oct]; omega),
@@ -331,8 +330,8 @@ theorem read_big_endian_field_spec (frame : Slice U8) (offset width : Usize) :
     checksum.read_big_endian_field frame offset width
       ⦃ r => r.bv = BitVec.ofNat 128 (E2E.field (oct frame) offset.val width.val) ⦄ := by
   unfold checksum.read_big_endian_field
-  simp only [core.slice.Slice.get, core.slice.index.SliceIndexRangeFromUsizeSlice,
-    core.slice.index.SliceIndexRangeFromUsizeSlice.get, bind_ok]
+  simp only [core.slice.Slice.get,
+    core.slice.index.SliceIndexRangeFromUsizeSlice.get]
   split
   · simp only [bind_ok]
     have hd : oct (frame.drop offset) = (oct frame).drop offset.val := by
@@ -393,8 +392,8 @@ theorem patch_eq : ∀ (s : Bytes) (p0 : Nat) (src : Bytes), p0 + src.length ≤
     have hat : p0 < s.length := by omega
     simp only [List.length_cons]
     rw [List.take_add_one, List.getElem?_set_self (by simpa using hat)]
-    simp only [Option.toList_some, List.take_set_of_le (Nat.le_refl p0), List.drop_set_of_lt (by omega),
-      List.append_assoc, List.singleton_append, List.cons_append]
+    simp only [Option.toList_some, List.take_set_of_le (Nat.le_refl p0),
+      List.append_assoc, List.cons_append]
     rw [show p0 + 1 + xs.length = p0 + (xs.length + 1) by omega]
     have : List.drop (p0 + (xs.length + 1)) (List.set s p0 x) = List.drop (p0 + (xs.length + 1)) s := by
       apply List.ext_getElem
@@ -407,7 +406,7 @@ theorem patch_eq : ∀ (s : Bytes) (p0 : Nat) (src : Bytes), p0 + src.length ≤
 theorem patch_append (W src : Bytes) (k : Nat) (h : src.length ≤ k) :
     patch (W ++ List.replicate k 0) W.length src = (W ++ src) ++ List.replicate (k - src.length) 0 := by
   rw [patch_eq _ _ _ (by simp; omega)]
-  simp [List.take_append_of_le_length, List.drop_append, List.drop_replicate]
+  simp [List.drop_append, List.drop_replicate]
 
 theorem write_slice_body_some (p0 : Usize) (src : Slice U8) (i : Usize) (dest : Slice U8)
     (hi : i.val < src.val.length) :
@@ -443,7 +442,7 @@ theorem write_slice_loop_spec (p0 : Usize) (src : Slice U8) :
       by_cases hin : idx.val < dest.val.length
       · have he : idx.val = p0.val + i.val := by have := slice_len_le_max dest; omega
         have hin' : p0.val + i.val < dest.val.length := by omega
-        simp [oct, Slice.set_opt, he, List.getElem?_eq_getElem hin, hin', list_set_opt_some, List.map_set]
+        simp [oct, Slice.set_opt, he, hin', list_set_opt_some, List.map_set]
       · have hge : dest.val.length ≤ p0.val + i.val := by have := slice_len_le_max dest; omega
         simp [oct, Slice.set_opt, list_set_opt_none, List.getElem?_eq_none (by omega : dest.val.length ≤ idx.val)]
         rw [List.set_eq_of_length_le (by simpa using hge)]

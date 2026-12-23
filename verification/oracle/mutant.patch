@@ -1,5 +1,6 @@
---- a/src/profile1.rs
-+++ b/src/profile1.rs
-@@ -283 +283 @@
--            1 if !(1 <= status_code && status_code <= 16) => Err(E2eError::InvalidStatusCode),
-+            1 if !(1 <= status_code && status_code < 16) => Err(E2eError::InvalidStatusCode),
+--- a/src/replay.rs
++++ b/src/replay.rs
+@@ -356,2 +356,3 @@
+         if stamp.incarnation.raw != slot.incarnation.raw {
++            let _advanced = self.judge(slot.route, stamp.counter);
+             return Err(AdmitError::OtherIncarnation(stamp.incarnation));

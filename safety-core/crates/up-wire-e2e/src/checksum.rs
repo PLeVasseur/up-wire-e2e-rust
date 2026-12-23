@@ -96,14 +96,14 @@ const SHA256_ROUND_CONSTANTS: [u32; 64] = [
 /// Encode a 16-bit unsigned integer in big-endian byte order (`Wires.writeBE 2`).
 #[must_use]
 #[inline]
-pub(crate) fn encode_u16_big_endian(value: u16) -> [u8; 2] {
+pub(crate) const fn encode_u16_big_endian(value: u16) -> [u8; 2] {
     [(value >> 8) as u8, value as u8]
 }
 
 /// Encode a 32-bit unsigned integer in big-endian byte order (`Wires.writeBE 4`).
 #[must_use]
 #[inline]
-pub(crate) fn encode_u32_big_endian(value: u32) -> [u8; 4] {
+pub(crate) const fn encode_u32_big_endian(value: u32) -> [u8; 4] {
     [
         (value >> 24) as u8,
         (value >> 16) as u8,
@@ -115,7 +115,7 @@ pub(crate) fn encode_u32_big_endian(value: u32) -> [u8; 4] {
 /// Encode the low 48 bits of `value` in big-endian byte order (`Wires.writeBE 6`).
 #[must_use]
 #[inline]
-pub(crate) fn encode_u48_big_endian(value: u64) -> [u8; 6] {
+pub(crate) const fn encode_u48_big_endian(value: u64) -> [u8; 6] {
     [
         (value >> 40) as u8,
         (value >> 32) as u8,
@@ -129,7 +129,7 @@ pub(crate) fn encode_u48_big_endian(value: u64) -> [u8; 6] {
 /// Encode a 64-bit unsigned integer in big-endian byte order (`Safety.bigEndian 8`).
 #[must_use]
 #[inline]
-pub(crate) fn encode_u64_big_endian(value: u64) -> [u8; 8] {
+pub(crate) const fn encode_u64_big_endian(value: u64) -> [u8; 8] {
     [
         (value >> 56) as u8,
         (value >> 48) as u8,
@@ -145,7 +145,7 @@ pub(crate) fn encode_u64_big_endian(value: u64) -> [u8; 8] {
 /// Encode the low 80 bits of `value` in big-endian byte order (`Wires.writeBE 10`).
 #[must_use]
 #[inline]
-pub(crate) fn encode_u80_big_endian(value: u128) -> [u8; 10] {
+pub(crate) const fn encode_u80_big_endian(value: u128) -> [u8; 10] {
     [
         (value >> 72) as u8,
         (value >> 64) as u8,
@@ -187,16 +187,15 @@ pub(crate) fn read_big_endian_field(frame: &[u8], offset: usize, width: usize) -
 /// Incremental reflected CRC-64/XZ calculator (`E2E.crc` / `Safety.crc`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
 pub struct Crc64Xz {
     register: u64,
 }
 
 impl Crc64Xz {
     /// Initialize a fresh CRC-64/XZ calculator with the all-ones register.
-    #[must_use = "use the initialized CRC-64/XZ state"]
     #[inline(always)]
-    pub fn initial() -> Self {
+    pub const fn initial() -> Self {
         Self {
             register: U64_ALL_ONES,
         }
@@ -205,14 +204,14 @@ impl Crc64Xz {
     /// Perform one reflected CRC-64/XZ bit step (`E2E.bitStep` / `Safety.crcBit`).
     #[must_use]
     #[inline]
-    pub fn step_bit(reg: u64) -> u64 {
+    pub const fn step_bit(reg: u64) -> u64 {
         (reg >> 1) ^ if reg & 1 == 1 { CRC64_XZ_POLYNOMIAL } else { 0 }
     }
 
     /// Mix one octet into `reg` and advance eight reflected bit steps (`E2E.feed` / `Safety.crcByte`).
     #[must_use]
     #[inline]
-    pub fn feed_byte(reg: u64, octet: u8) -> u64 {
+    pub const fn feed_byte(reg: u64, octet: u8) -> u64 {
         let mut state = reg ^ (octet as u64);
         let mut bits: u64 = 8;
         while bits > 0 {
@@ -223,7 +222,6 @@ impl Crc64Xz {
     }
 
     /// Fold all octets of `bytes` into the running register.
-    #[must_use = "retain the updated CRC-64/XZ state"]
     #[inline(always)]
     pub fn update(self, bytes: &[u8]) -> Self {
         let mut reg = self.register;
@@ -238,7 +236,7 @@ impl Crc64Xz {
     /// Apply the final complement XOR (`^ u64::MAX`) to obtain the CRC-64/XZ value.
     #[must_use]
     #[inline(always)]
-    pub fn finalize(self) -> u64 {
+    pub const fn finalize(self) -> u64 {
         self.register ^ U64_ALL_ONES
     }
 
@@ -298,7 +296,7 @@ impl Crc64Xz {
 /// checked against untrusted wire data by [`Self::verify`].
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug))]
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
 pub struct Crc64Block<'a> {
     /// Leading covered octets before the stored CRC tag.
     pub header: &'a [u8],
@@ -325,7 +323,6 @@ impl<'a> Crc64Block<'a> {
     /// let corrupted = Crc64Block { tag: block.tag ^ 1, ..block };
     /// assert!(!corrupted.verify());
     /// ```
-    #[must_use = "use the sealed CRC-64/XZ block"]
     pub fn seal(header: &'a [u8], payload: &'a [u8]) -> Self {
         Self {
             header,
@@ -342,14 +339,35 @@ impl<'a> Crc64Block<'a> {
 
     /// Return the two covered byte segments in coverage order (`Safety.covered`).
     #[must_use]
-    pub fn covered(&self) -> (&'a [u8], &'a [u8]) {
+    pub const fn covered(&self) -> (&'a [u8], &'a [u8]) {
         (self.header, self.payload)
     }
 
     /// Return the scatter/gather wire segments with the big-endian tag inserted (`Safety.serialize`).
     #[must_use]
-    pub fn serialize(&self) -> (&'a [u8], [u8; 8], &'a [u8]) {
+    pub const fn serialize(&self) -> (&'a [u8], [u8; 8], &'a [u8]) {
         (self.header, encode_u64_big_endian(self.tag), self.payload)
+    }
+}
+
+// The register is a CRC over the input so far, which would fingerprint a short secret.
+#[cfg(not(charon))]
+impl core::fmt::Debug for Crc64Xz {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Crc64Xz").finish_non_exhaustive()
+    }
+}
+
+// Lengths only: a payload may carry a credential, and its tag would fingerprint it.
+#[cfg(not(charon))]
+impl core::fmt::Debug for Crc64Block<'_> {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Crc64Block")
+            .field("header_len", &self.header.len())
+            .field("payload_len", &self.payload.len())
+            .finish()
     }
 }
 
@@ -521,7 +539,7 @@ fn sha256_finish(state: &[u32; 8], tail: &[u8], bit_len: u64) -> [u8; 32] {
 /// # Examples
 ///
 /// ```
-/// use up_wire_e2e::checksum::sha256;
+/// use up_wire_e2e::sha256;
 ///
 /// let digest = sha256(b"abc");
 /// assert_eq!(digest[..4], [0xba, 0x78, 0x16, 0xbf]);
