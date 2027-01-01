@@ -3519,6 +3519,28 @@ pub fn verify_live_oracle_negative_controls(oracle_bin: &Path) -> Result<usize, 
     Ok(report.divergences.len())
 }
 
+/// Parse a decimal or `0x`/`0X`-prefixed hexadecimal 64-bit DRT seed.
+///
+/// Accepts the exact `0x{:016x}` format printed by the DRT CLI.
+///
+/// # Errors
+///
+/// Returns an error if `raw` is not a valid decimal or `0x`-prefixed hexadecimal `u64`.
+pub fn parse_seed(raw: &str) -> Result<u64, String> {
+    let trimmed = raw.trim();
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16)
+            .map_err(|e| format!("invalid hexadecimal --seed value '{raw}': {e}"))
+    } else {
+        trimmed
+            .parse::<u64>()
+            .map_err(|e| format!("invalid --seed value '{raw}': {e}"))
+    }
+}
+
 /// Resolve the default path to the compiled Lean oracle binary (`proofs/.lake/build/bin/up-wire-e2e-drt`).
 #[must_use]
 pub fn default_oracle_path() -> PathBuf {

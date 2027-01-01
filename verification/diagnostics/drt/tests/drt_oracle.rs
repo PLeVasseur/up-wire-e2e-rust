@@ -3,7 +3,7 @@
 
 use up_wire_e2e_diag_drt::{
     DEFAULT_SEED, DrtCase, LIVE_NEGATIVE_CONTROLS, TOTAL_VECTORS, default_oracle_path,
-    generate_corpus, run_full_drt, verify_comparator_negative_control,
+    generate_corpus, parse_seed, run_full_drt, verify_comparator_negative_control,
 };
 
 fn has_col(corpus: &[DrtCase], prefix: &str, col: usize, expected: &str) -> bool {
@@ -399,6 +399,31 @@ fn drt_corpus_and_comparator_negative_control() -> Result<(), String> {
 }
 
 #[test]
+fn drt_parse_seed_accepts_hex_and_decimal() -> Result<(), String> {
+    let printed = format!("0x{DEFAULT_SEED:016x}");
+    if parse_seed(&printed)? != DEFAULT_SEED {
+        return Err(format!("printed seed '{printed}' did not round-trip"));
+    }
+    let upper = format!("0X{DEFAULT_SEED:016X}");
+    if parse_seed(&upper)? != DEFAULT_SEED {
+        return Err(format!("uppercase hex seed '{upper}' did not round-trip"));
+    }
+    if parse_seed(&DEFAULT_SEED.to_string())? != DEFAULT_SEED {
+        return Err("decimal DEFAULT_SEED failed to parse".to_owned());
+    }
+    if parse_seed("0x0")? != 0 || parse_seed("0xffffffffffffffff")? != u64::MAX {
+        return Err("boundary hex seeds failed to parse".to_owned());
+    }
+    for bad in ["", "0x", "0X", "0x10000000000000000", "0xzz", "-1", "abc"] {
+        if parse_seed(bad).is_ok() {
+            return Err(format!("invalid seed '{bad}' unexpectedly succeeded"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs Lean oracle"]
 fn drt_live_rust_vs_lean_oracle() -> Result<(), String> {
     let oracle = default_oracle_path();
     let required = std::env::var("UP_WIRE_E2E_DRT_REQUIRE")
@@ -412,7 +437,10 @@ fn drt_live_rust_vs_lean_oracle() -> Result<(), String> {
                 oracle.display()
             ));
         }
-        return Ok(());
+        return Err(format!(
+            "Lean oracle binary is missing at {} (build up-wire-e2e-drt or set UP_WIRE_E2E_DRT_BIN)",
+            oracle.display()
+        ));
     }
 
     let (report, live_neg) = run_full_drt(&oracle, DEFAULT_SEED)?;

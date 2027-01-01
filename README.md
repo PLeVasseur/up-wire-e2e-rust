@@ -46,5 +46,5 @@ CI runs stock tools only:
   replays all exported roots in `nanoda_bin` (`unpermitted_axiom_hard_error: true`), runs
   `lake check --from-export ... --paranoid`, and builds/executes the standalone Rust-vs-Lean DRT
   oracle (`lake --no-cache --wfail build up-wire-e2e-drt` +
-  `UP_WIRE_E2E_DRT_REQUIRE=1 cargo +1.100.1 test --manifest-path verification/diagnostics/drt/Cargo.toml --locked`,
+  `UP_WIRE_E2E_DRT_REQUIRE=1 cargo +1.100.1 test --manifest-path verification/diagnostics/drt/Cargo.toml --locked -- --include-ignored`,
   660 deterministic vectors plus comparator and live-oracle negative controls).

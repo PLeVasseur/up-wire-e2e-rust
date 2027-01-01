@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use up_wire_e2e_diag_drt::{DEFAULT_SEED, default_oracle_path, run_full_drt};
+use up_wire_e2e_diag_drt::{DEFAULT_SEED, default_oracle_path, parse_seed, run_full_drt};
 
 fn parse_args() -> Result<(PathBuf, u64), String> {
     let mut oracle = default_oracle_path();
@@ -22,13 +22,11 @@ fn parse_args() -> Result<(PathBuf, u64), String> {
                 let val = args
                     .next()
                     .ok_or_else(|| "--seed requires a u64 argument".to_owned())?;
-                seed = val
-                    .parse::<u64>()
-                    .map_err(|e| format!("invalid --seed value '{val}': {e}"))?;
+                seed = parse_seed(&val)?;
             }
             other => {
                 return Err(format!(
-                    "unknown argument '{other}' (supported: --oracle <PATH>, --seed <U64>)"
+                    "unknown argument '{other}' (supported: --oracle <PATH>, --seed <U64|0xHEX>)"
                 ));
             }
         }
