@@ -1,34 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Unit tests for CRC-64/XZ, SHA-256, Data-ID derivation, 64-position replay window,
-//! and E2E Profile 1 framing.
+//! E2E Profile 1 framing, and [`crate::E2eEnvelope`].
 
-// Test-only: `unreachable!()` aborts a test whose precondition failed.
-#![allow(clippy::unreachable)]
-
-use crate::checksum::{encode_u64_big_endian, read_big_endian_field, sha256, Crc64Block, Crc64Xz};
+use crate::checksum::{
+    encode_u64_big_endian, read_big_endian_field, sha256, u128_low_u32, u128_low_u64, Crc64Block,
+    Crc64Xz, SHA256_MAX_BYTES,
+};
 use crate::data_id::{
     CanonicalEndpoint, DataId, DataIdError, DataIdTuple, EndpointError, RouteResources,
     MAX_TUPLE_OCTETS,
 };
 use crate::profile1::{E2eError, E2eProfile1, FrameKind, OriginKind, ProtectedHeader};
 use crate::{
-    EchoError, Incarnation, RefusalKind, ReplayRefusal, ReplayRoute, ReplayWindow, ReplyDescriptor,
-    ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp, StartMillis,
+    E2eEnvelope, EchoError, Incarnation, RefusalKind, ReplayRefusal, ReplayRoute, ReplayWindow,
+    ReplyDescriptor, ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp, StartMillis,
 };
-use up_core::{RefusalCode, UCode, UStatusCode};
+use up_core::{RefusalCode, UCode, UStatusCode, WireEnvelope};
 
 fn counter(raw: u64) -> SequenceCounter {
-    match SequenceCounter::new(raw) {
-        Ok(counter) => counter,
-        Err(_) => unreachable!(),
-    }
+    SequenceCounter::new(raw).expect("valid 48-bit sequence counter")
 }
 
 fn stamp(raw: u64, start: u64, entropy: u32) -> SequenceStamp {
-    match StartMillis::new(start) {
-        Ok(start) => SequenceStamp::new(counter(raw), Incarnation::from_start(start, entropy)),
-        Err(_) => unreachable!(),
-    }
+    let start = StartMillis::new(start).expect("valid 48-bit start millis");
+    SequenceStamp::new(counter(raw), Incarnation::from_start(start, entropy))
 }
 
 #[test]
@@ -46,7 +41,10 @@ fn crc64_xz_check_value_and_block() {
     let (hdr, tag_bytes, body) = block.serialize();
     assert_eq!(hdr, b"1234");
     assert_eq!(body, b"56789");
-    assert_eq!(read_big_endian_field(&tag_bytes, 0, 8) as u64, block.tag);
+    assert_eq!(
+        u128_low_u64(read_big_endian_field(&tag_bytes, 0, 8)),
+        block.tag
+    );
     assert_eq!(encode_u64_big_endian(block.tag), tag_bytes);
     let corrupted = Crc64Block {
         header: block.header,
@@ -60,8 +58,12 @@ fn crc64_xz_check_value_and_block() {
 }
 
 #[test]
-fn sha256_nist_vectors() {
-    let empty = sha256(b"");
+fn sha256_nist_vectors_and_length_bound() {
+    assert_eq!(SHA256_MAX_BYTES, (1u64 << 61) - 1);
+    assert_eq!(SHA256_MAX_BYTES.checked_mul(8), Some(u64::MAX - 7));
+    assert_eq!((SHA256_MAX_BYTES + 1).checked_mul(8), None);
+
+    let empty = sha256(b"").expect("empty fits");
     assert_eq!(
         empty,
         [
@@ -70,7 +72,7 @@ fn sha256_nist_vectors() {
             0x78, 0x52, 0xb8, 0x55
         ]
     );
-    let abc = sha256(b"abc");
+    let abc = sha256(b"abc").expect("abc fits");
     assert_eq!(
         abc,
         [
@@ -80,7 +82,8 @@ fn sha256_nist_vectors() {
         ]
     );
     // 56-byte two-block boundary vector.
-    let two_block = sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq");
+    let two_block =
+        sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq").expect("56B fits");
     assert_eq!(
         two_block,
         [
@@ -100,10 +103,7 @@ fn data_id_tuple_derivation_and_domains() {
         major_version: 2,
         resource_id: 0x8001,
     };
-    let pub_tuple = match DataIdTuple::for_publish(pub_src, 0x8001) {
-        Ok(t) => t,
-        Err(_) => unreachable!(),
-    };
+    let pub_tuple = DataIdTuple::for_publish(pub_src, 0x8001).expect("publish tuple");
     assert_eq!(pub_tuple.kind_tag(), 1);
     assert_eq!(pub_tuple.sender().authority_len(), 11);
     assert_eq!(pub_tuple.sender().authority_bytes(), b"veh.example");
@@ -115,18 +115,12 @@ fn data_id_tuple_derivation_and_domains() {
     assert!(pub_tuple.sink().is_none());
 
     let id1 = pub_tuple.derive_id();
-    let id2 = match DataId::derive_publish(pub_src, 0x8001) {
-        Ok(v) => v,
-        Err(_) => unreachable!(),
-    };
-    let id3 = match DataId::derive_from_wire_tag(1, pub_src, 0x8001, None) {
-        Ok(v) => v,
-        Err(_) => unreachable!(),
-    };
+    let id2 = DataId::derive_publish(pub_src, 0x8001).expect("derive publish");
+    let id3 = DataId::derive_from_wire_tag(1, pub_src, 0x8001, None).expect("derive tag");
     assert_eq!(id1.raw, id2.raw);
     assert_eq!(id1.raw, id3.raw);
     assert_eq!(
-        read_big_endian_field(&id1.to_big_endian(), 0, 4) as u32,
+        u128_low_u32(read_big_endian_field(&id1.to_big_endian(), 0, 4)),
         id1.raw
     );
 
@@ -179,6 +173,50 @@ fn data_id_tuple_derivation_and_domains() {
         Err(EndpointError::AuthorityTooLong)
     );
 
+    // Canonical authority grammar checks (matching E2E.authority / up_core host rules).
+    for valid in [
+        &b""[..],
+        b"veh.example",
+        b"vcu-01_a~z.local",
+        b"[2001:0db8:0000:0000:0000:0000:0000:0001]",
+        b"[0000:0000:0000:0000:0000:0000:0000:0001]",
+        b"[v1.abc:123]",
+        b"[vf0.a-b_c.~!$&'()*+,;=:]",
+    ] {
+        let ep = CanonicalEndpoint {
+            authority: valid,
+            ..pub_src
+        };
+        assert!(ep.encode_bytes().is_ok(), "expected valid authority");
+    }
+    for invalid in [
+        &b"Upper.Case"[..],
+        b"foo\0bar",
+        b"*",
+        b"a/b",
+        b"bad host",
+        b"[::1]",
+        b"[2001:db8::1]",
+        b"[2001:0DB8:0000:0000:0000:0000:0000:0001]",
+        b"[v1.ABC]",
+        b"[V1.abc]",
+        b"[v.abc]",
+        b"[v1.]",
+        b"[]",
+        b"[unclosed",
+        b"unopened]",
+    ] {
+        let ep = CanonicalEndpoint {
+            authority: invalid,
+            ..pub_src
+        };
+        assert_eq!(
+            ep.encode_bytes(),
+            Err(EndpointError::InvalidAuthority),
+            "expected InvalidAuthority"
+        );
+    }
+
     // Exact 292-byte maximum tuple boundary (128B source + 128B sink).
     let max_req_src = CanonicalEndpoint {
         authority: &[b's'; 128],
@@ -194,13 +232,11 @@ fn data_id_tuple_derivation_and_domains() {
         major_version: 1,
         resource_id: 0x0042,
     };
-    let max_tuple = match DataIdTuple::for_request(max_req_src, 0x0042, max_req_sink) {
-        Ok(t) => t,
-        Err(_) => unreachable!(),
-    };
+    let max_tuple =
+        DataIdTuple::for_request(max_req_src, 0x0042, max_req_sink).expect("max request tuple");
     let bytes = max_tuple.materialize();
     assert_eq!(bytes.as_bytes().len(), MAX_TUPLE_OCTETS);
-    let expected_from_buf = DataId::from_digest(&sha256(bytes.as_bytes()));
+    let expected_from_buf = DataId::from_digest(&sha256(bytes.as_bytes()).expect("292B fits"));
     assert_eq!(max_tuple.derive_id().raw, expected_from_buf.raw);
     assert!(DataId::derive_request(max_req_src, 0x0042, max_req_sink).is_ok());
     assert_eq!(
@@ -225,10 +261,8 @@ fn data_id_tuple_derivation_and_domains() {
         major_version: 1,
         resource_id: 0,
     };
-    let notif_tuple = match DataIdTuple::for_notification(pub_src, 0x8001, notif_sink) {
-        Ok(t) => t,
-        Err(_) => unreachable!(),
-    };
+    let notif_tuple =
+        DataIdTuple::for_notification(pub_src, 0x8001, notif_sink).expect("notification tuple");
     assert_eq!(notif_tuple.kind_tag(), 4);
     assert!(notif_tuple.sink().is_some());
     assert!(DataId::derive_notification(pub_src, 0x8001, notif_sink).is_ok());
@@ -326,35 +360,30 @@ fn profile1_topic_request_and_reply_roundtrip() {
     let topic_id = DataId::new(0x1122_3344);
     let declared = [DataId::new(0xdead_beef), topic_id];
     let payload = b"hello-e2e";
-    let hdr = match E2eProfile1::protect_origin(
+    let hdr = E2eProfile1::protect_origin(
         OriginKind::Topic,
         topic_id,
         stamp(42, 1000, 0xabcd_ef01),
         payload,
-    ) {
-        Ok(h) => h,
-        Err(_) => unreachable!(),
-    };
+    )
+    .expect("protect topic");
     assert!(matches!(hdr.frame_kind(), FrameKind::Topic));
     assert_eq!(hdr.byte_len(), 32);
     assert_eq!(hdr.as_bytes().len(), 32);
     assert_eq!(hdr.data_id().raw, topic_id.raw);
-    assert_eq!(hdr.declared_extent(), 32 + payload.len() as u32);
+    assert_eq!(
+        u64::from(hdr.declared_extent()),
+        32u64.saturating_add(payload.len() as u64)
+    );
     let mut frame = [0u8; 64];
     let len = assemble(&hdr, payload, &mut frame);
-    let slice = match frame.get(..len) {
-        Some(s) => s,
-        None => unreachable!(),
-    };
+    let slice = &frame[..len];
     assert_eq!(
         E2eProfile1::stored_crc(FrameKind::Topic, slice),
         Some(hdr.stored_crc())
     );
-    let verified =
-        match E2eProfile1::verify_serialized(FrameKind::Topic, topic_id, &declared, slice) {
-            Ok(s) => s,
-            Err(_) => unreachable!(),
-        };
+    let verified = E2eProfile1::verify_serialized(FrameKind::Topic, topic_id, &declared, slice)
+        .expect("verify topic");
     assert_eq!(verified.payload(), payload);
     assert_eq!(verified.data_id(), topic_id);
     assert_eq!(verified.stamp(), stamp(42, 1000, 0xabcd_ef01));
@@ -366,13 +395,8 @@ fn profile1_topic_request_and_reply_roundtrip() {
     assert_eq!(verified.reply_outcome(), None);
 
     // Corruption takes precedence over identity faults.
-    if let Some(slot) = frame.get_mut(35) {
-        *slot ^= 0x01;
-    }
-    let corrupt_slice = match frame.get(..len) {
-        Some(s) => s,
-        None => unreachable!(),
-    };
+    frame[35] ^= 0x01;
+    let corrupt_slice = &frame[..len];
     assert!(matches!(
         E2eProfile1::verify_serialized(FrameKind::Topic, DataId::new(0), &[], corrupt_slice),
         Err(E2eError::Corrupt)
@@ -381,70 +405,41 @@ fn profile1_topic_request_and_reply_roundtrip() {
     // Request + reply round-trip and echo verification.
     let server_id = DataId::new(0x5566_7788);
     let client_id = DataId::new(0x99aa_bbcc);
-    let req_hdr = match E2eProfile1::protect_origin(
-        OriginKind::Request,
-        client_id,
-        stamp(5, 200, 99),
-        b"req",
-    ) {
-        Ok(h) => h,
-        Err(_) => unreachable!(),
-    };
+    let req_hdr =
+        E2eProfile1::protect_origin(OriginKind::Request, client_id, stamp(5, 200, 99), b"req")
+            .expect("protect request");
     assert!(matches!(req_hdr.frame_kind(), FrameKind::Request));
     assert_eq!(req_hdr.byte_len(), 48);
     let req_len = assemble(&req_hdr, b"req", &mut frame);
-    let req_slice = match frame.get(..req_len) {
-        Some(s) => s,
-        None => unreachable!(),
-    };
+    let req_slice = &frame[..req_len];
     assert_eq!(
         E2eProfile1::stored_crc(FrameKind::Request, req_slice),
         Some(req_hdr.stored_crc())
     );
-    let req_stamp = match E2eProfile1::verify_serialized(
-        FrameKind::Request,
-        client_id,
-        &[client_id],
-        req_slice,
-    ) {
-        Ok(s) => s.stamp(),
-        Err(_) => unreachable!(),
-    };
+    let req_stamp =
+        E2eProfile1::verify_serialized(FrameKind::Request, client_id, &[client_id], req_slice)
+            .expect("verify request")
+            .stamp();
 
-    let refused = match RefusalCode::from_code(UCode::InvalidArgument) {
-        Some(code) => code,
-        None => unreachable!(),
-    };
+    let refused = RefusalCode::from_code(UCode::InvalidArgument).expect("refusal code");
     let reply_desc = ReplyDescriptor {
         server_id,
         client_id,
         sent_stamp: req_stamp,
         outcome: ReplyOutcome::Failed(refused),
     };
-    let reply_hdr = match E2eProfile1::protect_reply(&reply_desc, b"rsp") {
-        Ok(h) => h,
-        Err(_) => unreachable!(),
-    };
+    let reply_hdr = E2eProfile1::protect_reply(&reply_desc, b"rsp").expect("protect reply");
     assert!(matches!(reply_hdr.frame_kind(), FrameKind::Response));
     assert_eq!(reply_hdr.byte_len(), 48);
     let reply_len = assemble(&reply_hdr, b"rsp", &mut frame);
-    let reply_slice = match frame.get(..reply_len) {
-        Some(s) => s,
-        None => unreachable!(),
-    };
+    let reply_slice = &frame[..reply_len];
     assert_eq!(
         E2eProfile1::stored_crc(FrameKind::Response, reply_slice),
         Some(reply_hdr.stored_crc())
     );
-    let answer = match E2eProfile1::verify_serialized(
-        FrameKind::Response,
-        server_id,
-        &[server_id],
-        reply_slice,
-    ) {
-        Ok(v) => v,
-        Err(_) => unreachable!(),
-    };
+    let answer =
+        E2eProfile1::verify_serialized(FrameKind::Response, server_id, &[server_id], reply_slice)
+            .expect("verify reply");
     assert_eq!(answer.payload(), b"rsp");
     assert_eq!(answer.reply_outcome(), Some(ReplyOutcome::Failed(refused)));
     let expected = ReplyExpectation {
@@ -483,15 +478,49 @@ fn profile1_topic_request_and_reply_roundtrip() {
     assert_eq!(verified_kind_error(&expected), Err(EchoError::NotAResponse));
 }
 
+#[test]
+fn e2e_error_status_codes_and_envelope_edges() {
+    for err in [
+        E2eError::Corrupt,
+        E2eError::UndeclaredId,
+        E2eError::IdentityMismatch,
+        E2eError::ExtentOverflow,
+        E2eError::CounterOutOfRange,
+        E2eError::StartOutOfRange,
+        E2eError::IncarnationOutOfRange,
+        E2eError::InvalidResultCode,
+        E2eError::InvalidStatusCode,
+        E2eError::InvalidRefusalCode,
+    ] {
+        assert!(!err.to_status_code().is_ok());
+    }
+    let id = DataId::new(0x42);
+    let declared = [id];
+    let env = E2eEnvelope::origin(OriginKind::Topic, id, &declared, stamp(1, 2, 3));
+    assert_eq!(env.header_len(), 32);
+    assert_eq!(env.trailer_len(), 0);
+    assert_eq!(env.declared(), &declared);
+    // Wrong header size or nonzero trailer fails closed.
+    let mut short_hdr = [0u8; 31];
+    let mut empty_tail = [];
+    assert_eq!(
+        env.seal(&mut short_hdr, b"x", &mut empty_tail),
+        Err(UStatusCode::INVALID_ARGUMENT)
+    );
+    let mut good_hdr = [0u8; 32];
+    let mut bad_tail = [0u8; 1];
+    assert_eq!(
+        env.seal(&mut good_hdr, b"x", &mut bad_tail),
+        Err(UStatusCode::INVALID_ARGUMENT)
+    );
+}
+
 /// A verified topic frame never answers a request.
 fn verified_kind_error(expected: &ReplyExpectation) -> Result<(), EchoError> {
     let id = DataId::new(1);
-    let header = match E2eProfile1::protect_origin(OriginKind::Topic, id, stamp(1, 1, 1), &[]) {
-        Ok(h) => h,
-        Err(_) => unreachable!(),
-    };
-    match E2eProfile1::verify_serialized(FrameKind::Topic, id, &[id], header.as_bytes()) {
-        Ok(v) => v.check_echo(expected),
-        Err(_) => unreachable!(),
-    }
+    let header = E2eProfile1::protect_origin(OriginKind::Topic, id, stamp(1, 1, 1), &[])
+        .expect("protect topic");
+    let verified = E2eProfile1::verify_serialized(FrameKind::Topic, id, &[id], header.as_bytes())
+        .expect("verify topic");
+    verified.check_echo(expected)
 }

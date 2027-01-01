@@ -4,7 +4,7 @@
 //! Corresponds to `UPProtocol.Spec.Wires.Window` (`Route`, `Cause`, `refusalKind`,
 //! `Window`, `start`, `bit`, `slide`, `mark`, `evicted`, `judge`, `history`).
 
-use crate::checksum::U64_ALL_ONES;
+use crate::checksum::{u32_to_u64, u64_low_u32, U64_ALL_ONES};
 use crate::data_id::DataId;
 use crate::profile1::{E2eError, E2eProfile1, FrameKind, VerifiedPayload};
 use crate::response::RefusalKind;
@@ -212,7 +212,7 @@ impl ReplayWindow {
     /// Read bit `offset` of the 64-position mask; offsets `>= 64` read false (`Wires.Replay.bit`).
     #[must_use]
     pub const fn is_seen(&self, offset: u64) -> bool {
-        offset < WINDOW_WIDTH && (self.arrival_mask.wrapping_shr(offset as u32) & 1) == 1
+        offset < WINDOW_WIDTH && (self.arrival_mask.wrapping_shr(u64_low_u32(offset)) & 1) == 1
     }
 
     /// Advance the high-water mark to `counter` (`Wires.Replay.slide`).
@@ -224,7 +224,7 @@ impl ReplayWindow {
             self.arrival_mask = if distance >= WINDOW_WIDTH {
                 1
             } else {
-                self.arrival_mask.wrapping_shl(distance as u32) | 1
+                self.arrival_mask.wrapping_shl(u64_low_u32(distance)) | 1
             };
             self.high_water = counter;
         }
@@ -237,7 +237,7 @@ impl ReplayWindow {
         if self.epoch_floor <= counter && counter <= self.high_water {
             let offset = self.high_water.saturating_sub(counter);
             if offset < WINDOW_WIDTH {
-                self.arrival_mask |= 1u64.wrapping_shl(offset as u32);
+                self.arrival_mask |= 1u64.wrapping_shl(u64_low_u32(offset));
             }
         }
     }
@@ -251,11 +251,12 @@ impl ReplayWindow {
         }
         let span = self.high_water.saturating_sub(self.epoch_floor);
         let mut count: u64 = 0;
-        let mut idx: u64 = 0;
-        while idx < WINDOW_WIDTH {
-            if WINDOW_WIDTH.saturating_sub(idx) <= distance
-                && idx <= span
-                && (self.arrival_mask.wrapping_shr(idx as u32) & 1) == 0
+        let mut idx: u32 = 0;
+        while idx < 64 {
+            let idx64 = u32_to_u64(idx);
+            if WINDOW_WIDTH.saturating_sub(idx64) <= distance
+                && idx64 <= span
+                && (self.arrival_mask.wrapping_shr(idx) & 1) == 0
             {
                 count = count.saturating_add(1);
             }
@@ -396,7 +397,7 @@ impl ReplayWindow {
 impl core::fmt::Display for ReplayRoute {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::Topic => "topic",
             Self::Request => "request",
         })
@@ -407,7 +408,7 @@ impl core::fmt::Display for ReplayRoute {
 impl core::fmt::Display for ReplayRefusal {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::BelowFloor => "counter is below the epoch floor",
             Self::OutOfWindow => "counter is 64 or more behind the high-water mark",
             Self::Duplicate => "counter was already seen",
@@ -429,13 +430,13 @@ impl core::fmt::Display for AdmitError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Frame(error) => core::fmt::Display::fmt(error, f),
-            Self::OtherIncarnation(id) => crate::display::pad(
-                f,
-                format_args!(
+            Self::OtherIncarnation(id) => {
+                write!(
+                    f,
                     "frame is from another sender incarnation 0x{:020x}",
                     id.get()
-                ),
-            ),
+                )
+            }
             Self::Replay(refusal) => core::fmt::Display::fmt(refusal, f),
         }
     }

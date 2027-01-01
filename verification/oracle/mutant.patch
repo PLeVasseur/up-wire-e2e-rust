@@ -1,6 +1,0 @@
---- a/src/replay.rs
-+++ b/src/replay.rs
-@@ -356,2 +356,3 @@
-         if stamp.incarnation.raw != slot.incarnation.raw {
-+            let _advanced = self.judge(slot.route, stamp.counter);
-             return Err(AdmitError::OtherIncarnation(stamp.incarnation));

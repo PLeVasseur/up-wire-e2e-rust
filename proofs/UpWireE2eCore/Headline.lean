@@ -1,14 +1,16 @@
 -- SPDX-License-Identifier: Apache-2.0
 import UpWireE2eCore.Sha256
 import UpWireE2eCore.Admit
+import UpWireE2eCore.Envelope
 
 /-!
 # Headline theorems (`UpWireE2eCore.Headline`)
 
-The 122 A01 obligations cover 91 public functions and 31 derived `Clone` implementations on non-unit
-types. Under their stated hypotheses these theorems show successful execution in the extracted model
-and relate the result to the pinned
-`UPProtocol.Spec.{Prelude,Safety.Checksum,Wires.{Profile,Identity,Window}}` (`695061f8`).
+Covers every public function, `WireEnvelope` trait method, and derived `Clone` implementation
+extracted from `up-wire-e2e`. Under their stated hypotheses these theorems show total, panic-free
+execution in the extracted model and relate the result to the pinned `v0.12.0`
+`UPProtocol.Spec.{Prelude,Safety.Checksum,Wires.{Profile,Identity,Window}}`
+(`6cf520378b293f505533ab382689bcccaa2a30d8`).
 
 * `Err` branches are exact: each names the spec's own fault, or a cause that holds of the input
   (`BuildCause`, `DomainCause`, `EndpointCause`, `EchoCause`).
@@ -17,9 +19,8 @@ and relate the result to the pinned
   type always satisfies them.
 * `replay_window_admit_refines` is the verify-then-advance theorem: a frame that fails verification
   or belongs to another incarnation leaves the window as it was, and no refusal moves either mark.
-
-The separate theorem `e2e_profile1_clone_refines` proves that cloning the unit value `E2eProfile1`
-returns `ok` with that same value. It has no spec view and is outside the 122 A01 entries.
+* `e2e_envelope_wire_{header_len,trailer_len,seal,verify}_refines` bridge `E2eEnvelope`'s
+  `up_core::WireEnvelope` implementation directly to `UPProtocol.Wires.E2E`.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -27,7 +28,6 @@ open UPProtocol UPProtocol.Wires
 open UpWireE2eCore
 
 namespace UpWireE2eCore.Headline
-set_option linter.style.longLine false
 
 /-- A domain cause rules the message out in the spec. -/
 theorem domainCause_false {k : UMessageType} {src route : Nat} {sink : Option E2E.Canonical} {e : data_id.DataIdError}
@@ -119,8 +119,23 @@ theorem crc64block_serialize_refines (b : checksum.Crc64Block) :
   ok_of_spec (crc_block_serialize_spec b)
 
 theorem sha256_refines (bs : Slice U8) :
-    ∃ d, checksum.sha256 bs = ok d ∧ octA d = E2E.sha256 (oct bs) :=
-  ok_of_spec (sha256_spec bs)
+    ∃ r, checksum.sha256 bs = ok r ∧
+      if bs.val.length ≤ checksum.SHA256_MAX_BYTES.val then
+        ∃ d, r = some d ∧ octA d = E2E.sha256 (oct bs)
+      else r = none := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (sha256_spec bs)
+  have hmax : checksum.SHA256_MAX_BYTES.val = 2 ^ 61 - 1 := by
+    unfold checksum.SHA256_MAX_BYTES; decide
+  refine ⟨r, h, ?_⟩
+  by_cases hlt : bs.val.length < 2 ^ 61
+  · have hle : bs.val.length ≤ checksum.SHA256_MAX_BYTES.val := by omega
+    simp only [hlt, ↓reduceIte] at hr
+    simp only [hle, ↓reduceIte]
+    exact hr
+  · have hle : ¬ bs.val.length ≤ checksum.SHA256_MAX_BYTES.val := by omega
+    simp only [hlt, ↓reduceIte] at hr
+    simp only [hle, ↓reduceIte]
+    exact hr
 
 /-! ## `stamp` -/
 
@@ -262,19 +277,23 @@ theorem canonical_endpoint_clone_refines (x : data_id.CanonicalEndpoint) :
 theorem canonical_endpoint_encode_bytes_refines (c : data_id.CanonicalEndpoint) :
     ∃ r, data_id.CanonicalEndpoint.impl.encode_bytes c = ok r ∧
       match r with
-      | .Ok x => EncodedWF x ∧ ∀ u, CanonOf c u → E2E.uriBytes u = some (absEncoded x)
-      | .Err e => EndpointCause c e ∧ ∀ u, CanonOf c u → E2E.uriBytes u = none := by
+      | .Ok x => EncodedWF x ∧ CanonicalAuthorityBytes (oct c.authority) ∧
+          ∀ u, CanonOf c u → E2E.uriBytes u = some (absEncoded x)
+      | .Err e => EndpointCause c e ∧
+          (CanonicalAuthorityBytes (oct c.authority) →
+            ∀ u, CanonOf c u → E2E.uriBytes u = none) := by
   obtain ⟨r, h, hr⟩ := ok_of_spec (encode_bytes_spec c)
   refine ⟨r, h, ?_⟩
   rcases r with x | e
   · obtain ⟨h1, h2, h3⟩ := hr
-    exact ⟨h3, fun u hu => by rw [uriBytes_eq c u hu, ite_eq_left h1, h2]⟩
-  · exact ⟨hr, fun u hu => by rw [uriBytes_eq c u hu, ite_eq_right (endpointCause_not_ok hr)]⟩
+    exact ⟨h3, h1.2.2.1, fun u hu => by rw [uriBytes_of_ok c u hu h1, h2]⟩
+  · exact ⟨hr, fun hauth u hu => uriBytes_none_of_cause c u hu hr hauth⟩
 
 theorem endpoint_error_clone_refines (x : data_id.EndpointError) :
-    ∃ r, data_id.EndpointError.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ c u, CanonOf c u → EndpointCause c r → E2E.uriBytes u = none) :=
-  ⟨x, rfl, rfl, fun c u hu hc => by
-    rw [uriBytes_eq c u hu, ite_eq_right (endpointCause_not_ok hc)]⟩
+    ∃ r, data_id.EndpointError.Insts.CoreCloneClone.clone x = ok r ∧
+      (r = x ∧ ∀ c u, CanonOf c u → CanonicalAuthorityBytes (oct c.authority) →
+        EndpointCause c r → E2E.uriBytes u = none) :=
+  ⟨x, rfl, rfl, fun c u hu hauth hc => uriBytes_none_of_cause c u hu hc hauth⟩
 
 theorem data_id_error_clone_refines (x : data_id.DataIdError) :
     ∃ r, data_id.DataIdError.Insts.CoreCloneClone.clone x = ok r ∧ (r = x ∧ ∀ k src route sink, DomainCause k src route (sink.map E2E.Canonical.resource) r →
@@ -325,9 +344,9 @@ theorem data_id_derive_publish_refines (src : data_id.CanonicalEndpoint) (route 
     ∃ r, data_id.DataId.impl.derive_publish src route = ok r ∧
       match r with
       | .Ok d => (E2E.canonicalTuple .publish srcU route.val none).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
-      | .Err e => E2E.canonicalTuple .publish srcU route.val none = none ∧
-          BuildCause .publish src route.val none e :=
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val ∧ AuthValid src none
+      | .Err e => BuildCause .publish src route.val none e ∧
+          (AuthValid src none → E2E.canonicalTuple .publish srcU route.val none = none) :=
   ok_of_spec (data_id_derive_publish_spec src route srcU hs)
 
 theorem data_id_derive_request_refines (src : data_id.CanonicalEndpoint) (route : U16)
@@ -336,9 +355,10 @@ theorem data_id_derive_request_refines (src : data_id.CanonicalEndpoint) (route 
     ∃ r, data_id.DataId.impl.derive_request src route sink = ok r ∧
       match r with
       | .Ok d => (E2E.canonicalTuple .request srcU route.val (some sinkU)).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
-      | .Err e => E2E.canonicalTuple .request srcU route.val (some sinkU) = none ∧
-          BuildCause .request src route.val (some sink) e :=
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val ∧ AuthValid src (some sink)
+      | .Err e => BuildCause .request src route.val (some sink) e ∧
+          (AuthValid src (some sink) →
+            E2E.canonicalTuple .request srcU route.val (some sinkU) = none) :=
   ok_of_spec (data_id_derive_request_spec src route sink srcU sinkU hs hk)
 
 theorem data_id_derive_response_refines (src : data_id.CanonicalEndpoint) (route : U16)
@@ -347,9 +367,9 @@ theorem data_id_derive_response_refines (src : data_id.CanonicalEndpoint) (route
     ∃ r, data_id.DataId.impl.derive_response src route = ok r ∧
       match r with
       | .Ok d => (E2E.canonicalTuple .response srcU route.val none).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
-      | .Err e => E2E.canonicalTuple .response srcU route.val none = none ∧
-          BuildCause .response src route.val none e :=
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val ∧ AuthValid src none
+      | .Err e => BuildCause .response src route.val none e ∧
+          (AuthValid src none → E2E.canonicalTuple .response srcU route.val none = none) :=
   ok_of_spec (data_id_derive_response_spec src route srcU hs)
 
 theorem data_id_derive_notification_refines (src : data_id.CanonicalEndpoint) (route : U16)
@@ -358,9 +378,10 @@ theorem data_id_derive_notification_refines (src : data_id.CanonicalEndpoint) (r
     ∃ r, data_id.DataId.impl.derive_notification src route sink = ok r ∧
       match r with
       | .Ok d => (E2E.canonicalTuple .notification srcU route.val (some sinkU)).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
-      | .Err e => E2E.canonicalTuple .notification srcU route.val (some sinkU) = none ∧
-          BuildCause .notification src route.val (some sink) e :=
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val ∧ AuthValid src (some sink)
+      | .Err e => BuildCause .notification src route.val (some sink) e ∧
+          (AuthValid src (some sink) →
+            E2E.canonicalTuple .notification srcU route.val (some sinkU) = none) :=
   ok_of_spec (data_id_derive_notification_spec src route sink srcU sinkU hs hk)
 
 theorem data_id_derive_from_wire_tag_refines (tag : U8) (src : data_id.CanonicalEndpoint)
@@ -369,9 +390,10 @@ theorem data_id_derive_from_wire_tag_refines (tag : U8) (src : data_id.Canonical
     ∃ r, data_id.DataId.impl.derive_from_wire_tag tag src route sink = ok r ∧
       match r with
       | .Ok d => (E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU).map
-          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val
-      | .Err e => E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = none ∧
-          BuildCause (absWireTag tag) src route.val sink e :=
+          (fun bs => readBE ((E2E.sha256 bs).take 4)) = some d.raw.val ∧ AuthValid src sink
+      | .Err e => BuildCause (absWireTag tag) src route.val sink e ∧
+          (AuthValid src sink →
+            E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = none) :=
   ok_of_spec (data_id_derive_from_wire_tag_spec tag src route sink srcU sinkU hs hk)
 
 theorem route_resources_clone_refines (x : data_id.RouteResources) :
@@ -433,9 +455,10 @@ theorem data_id_tuple_for_publish_refines (src : data_id.CanonicalEndpoint) (rou
     (hs : CanonOf src srcU) :
     ∃ r, data_id.DataIdTuple.impl.for_publish src route = ok r ∧
       match r with
-      | .Ok t => E2E.canonicalTuple .publish srcU route.val none = some (absTuple t) ∧ TupleWF t
-      | .Err e => E2E.canonicalTuple .publish srcU route.val none = none ∧
-          BuildCause .publish src route.val none e :=
+      | .Ok t => E2E.canonicalTuple .publish srcU route.val none = some (absTuple t) ∧
+          TupleWF t ∧ AuthValid src none
+      | .Err e => BuildCause .publish src route.val none e ∧
+          (AuthValid src none → E2E.canonicalTuple .publish srcU route.val none = none) :=
   ok_of_spec (data_id_tuple_for_publish_spec src route srcU hs)
 
 theorem data_id_tuple_for_request_refines (src : data_id.CanonicalEndpoint) (route : U16)
@@ -443,9 +466,11 @@ theorem data_id_tuple_for_request_refines (src : data_id.CanonicalEndpoint) (rou
     (hs : CanonOf src srcU) (hk : CanonOf sink sinkU) :
     ∃ r, data_id.DataIdTuple.impl.for_request src route sink = ok r ∧
       match r with
-      | .Ok t => E2E.canonicalTuple .request srcU route.val (some sinkU) = some (absTuple t) ∧ TupleWF t
-      | .Err e => E2E.canonicalTuple .request srcU route.val (some sinkU) = none ∧
-          BuildCause .request src route.val (some sink) e :=
+      | .Ok t => E2E.canonicalTuple .request srcU route.val (some sinkU) = some (absTuple t) ∧
+          TupleWF t ∧ AuthValid src (some sink)
+      | .Err e => BuildCause .request src route.val (some sink) e ∧
+          (AuthValid src (some sink) →
+            E2E.canonicalTuple .request srcU route.val (some sinkU) = none) :=
   ok_of_spec (data_id_tuple_for_request_spec src route sink srcU sinkU hs hk)
 
 theorem data_id_tuple_for_response_refines (src : data_id.CanonicalEndpoint) (route : U16)
@@ -453,9 +478,10 @@ theorem data_id_tuple_for_response_refines (src : data_id.CanonicalEndpoint) (ro
     (hs : CanonOf src srcU) :
     ∃ r, data_id.DataIdTuple.impl.for_response src route = ok r ∧
       match r with
-      | .Ok t => E2E.canonicalTuple .response srcU route.val none = some (absTuple t) ∧ TupleWF t
-      | .Err e => E2E.canonicalTuple .response srcU route.val none = none ∧
-          BuildCause .response src route.val none e :=
+      | .Ok t => E2E.canonicalTuple .response srcU route.val none = some (absTuple t) ∧
+          TupleWF t ∧ AuthValid src none
+      | .Err e => BuildCause .response src route.val none e ∧
+          (AuthValid src none → E2E.canonicalTuple .response srcU route.val none = none) :=
   ok_of_spec (data_id_tuple_for_response_spec src route srcU hs)
 
 theorem data_id_tuple_for_notification_refines (src : data_id.CanonicalEndpoint) (route : U16)
@@ -463,9 +489,12 @@ theorem data_id_tuple_for_notification_refines (src : data_id.CanonicalEndpoint)
     (hs : CanonOf src srcU) (hk : CanonOf sink sinkU) :
     ∃ r, data_id.DataIdTuple.impl.for_notification src route sink = ok r ∧
       match r with
-      | .Ok t => E2E.canonicalTuple .notification srcU route.val (some sinkU) = some (absTuple t) ∧ TupleWF t
-      | .Err e => E2E.canonicalTuple .notification srcU route.val (some sinkU) = none ∧
-          BuildCause .notification src route.val (some sink) e :=
+      | .Ok t =>
+          E2E.canonicalTuple .notification srcU route.val (some sinkU) = some (absTuple t) ∧
+          TupleWF t ∧ AuthValid src (some sink)
+      | .Err e => BuildCause .notification src route.val (some sink) e ∧
+          (AuthValid src (some sink) →
+            E2E.canonicalTuple .notification srcU route.val (some sinkU) = none) :=
   ok_of_spec (data_id_tuple_for_notification_spec src route sink srcU sinkU hs hk)
 
 theorem data_id_tuple_from_wire_tag_refines (tag : U8) (src : data_id.CanonicalEndpoint)
@@ -473,16 +502,23 @@ theorem data_id_tuple_from_wire_tag_refines (tag : U8) (src : data_id.CanonicalE
     (sinkU : Option E2E.Canonical) (hs : CanonOf src srcU) (hk : OptCanonOf sink sinkU) :
     ∃ r, data_id.DataIdTuple.impl.from_wire_tag tag src route sink = ok r ∧
       match r with
-      | .Ok t => E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = some (absTuple t) ∧ TupleWF t
-      | .Err e => E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = none ∧
-          BuildCause (absWireTag tag) src route.val sink e :=
+      | .Ok t => E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = some (absTuple t) ∧
+          TupleWF t ∧ AuthValid src sink
+      | .Err e => BuildCause (absWireTag tag) src route.val sink e ∧
+          (AuthValid src sink →
+            E2E.canonicalTuple (absWireTag tag) srcU route.val sinkU = none) :=
   ok_of_spec (data_id_tuple_from_wire_tag_spec tag src route sink srcU sinkU hs hk)
 
 theorem data_id_tuple_materialize_refines (t : data_id.DataIdTuple) :
     ∃ b, data_id.DataIdTuple.impl.materialize t = ok b ∧
-      (TupleWF t → (absTupleBytes b : Bytes) = absTuple t ∧ b.active_len.val ≤ 292 ∧
-        octA b.octets = absTuple t ++ List.replicate (292 - (absTuple t).length) 0) :=
-  ok_of_spec (data_id_tuple_materialize_total t)
+      (TupleWF t → (absTupleBytes b : Bytes) = absTuple t ∧
+        b.active_len.val ≤ data_id.MAX_TUPLE_OCTETS.val ∧
+        octA b.octets =
+          absTuple t ++ List.replicate (data_id.MAX_TUPLE_OCTETS.val - (absTuple t).length) 0) := by
+  obtain ⟨b, h, hb⟩ := ok_of_spec (data_id_tuple_materialize_total t)
+  have hmax : data_id.MAX_TUPLE_OCTETS.val = 292 := by
+    unfold data_id.MAX_TUPLE_OCTETS; decide
+  exact ⟨b, h, fun hw => by rw [hmax]; exact hb hw⟩
 
 theorem data_id_tuple_bytes_as_bytes_refines (b : data_id.DataIdTupleBytes) :
     ∃ s, data_id.DataIdTupleBytes.impl.as_bytes b = ok s ∧
@@ -813,8 +849,94 @@ theorem e2e_profile1_protect_reply_refines (reply : response.ReplyDescriptor) (p
           absProtectedHeader ph = front ++ writeBE 8 (E2E.crc (front ++ oct payload)).toNat) :=
   ok_of_spec (protect_reply_spec reply payload)
 
+theorem e2e_error_to_status_code_refines (e : profile1.E2eError) :
+    ∃ sc, profile1.E2eError.impl.to_status_code e = ok sc ∧
+      sc.raw.val = ((absErrorCode e).toNat : Int) ∧ sc.raw.val ≠ 0 :=
+  ok_of_spec (e2e_error_to_status_code_spec e)
+
 theorem e2e_profile1_clone_refines (x : profile1.E2eProfile1) :
     ∃ r, profile1.E2eProfile1.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
   ⟨x, rfl, rfl⟩
+
+/-! ## `envelope` -/
+
+theorem envelope_mode_clone_refines (x : envelope.EnvelopeMode) :
+    ∃ r, envelope.EnvelopeMode.Insts.CoreCloneClone.clone x = ok r ∧
+      (r = x ∧ absModeKind r = absModeKind x) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem e2e_envelope_clone_refines (x : envelope.E2eEnvelope) :
+    ∃ r, envelope.E2eEnvelope.Insts.CoreCloneClone.clone x = ok r ∧
+      (r = x ∧ absModeKind r.mode = absModeKind x.mode ∧
+        absEnvelopeNumbers r = absEnvelopeNumbers x) :=
+  ⟨x, rfl, rfl, rfl, rfl⟩
+
+theorem e2e_envelope_origin_refines (kind : profile1.OriginKind) (sender_id : data_id.DataId)
+    (declared : Slice data_id.DataId) (st : stamp.SequenceStamp) :
+    ∃ env, envelope.E2eEnvelope.impl.origin kind sender_id declared st = ok env ∧
+      (env.mode = .Origin kind sender_id st ∧ env.declared = declared ∧
+        absModeKind env.mode = (if isRequest kind then .request else .topic) ∧
+        absEnvelopeNumbers env = absNumbers sender_id declared) :=
+  ⟨⟨.Origin kind sender_id st, declared⟩, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem e2e_envelope_reply_refines (reply : response.ReplyDescriptor)
+    (declared : Slice data_id.DataId) :
+    ∃ env, envelope.E2eEnvelope.impl.reply reply declared = ok env ∧
+      (env.mode = .Reply reply ∧ env.declared = declared ∧
+        absModeKind env.mode = .response ∧
+        absEnvelopeNumbers env = absNumbers reply.server_id declared) :=
+  ⟨⟨.Reply reply, declared⟩, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem e2e_envelope_mode_refines (env : envelope.E2eEnvelope) :
+    ∃ m, envelope.E2eEnvelope.impl.mode env = ok m ∧
+      (m = env.mode ∧ absModeKind m = absModeKind env.mode) :=
+  ⟨env.mode, rfl, rfl, rfl⟩
+
+theorem e2e_envelope_declared_refines (env : envelope.E2eEnvelope) :
+    ∃ d, envelope.E2eEnvelope.impl.declared env = ok d ∧
+      (d = env.declared ∧ absNumbers (absModeExpectedId env.mode) d = absEnvelopeNumbers env) :=
+  ⟨env.declared, rfl, rfl, rfl⟩
+
+theorem e2e_envelope_frame_kind_refines (env : envelope.E2eEnvelope) :
+    ∃ k, envelope.E2eEnvelope.impl.frame_kind env = ok k ∧
+      absFrameKind k = absModeKind env.mode :=
+  ok_of_spec (e2e_envelope_frame_kind_spec env)
+
+theorem e2e_envelope_expected_id_refines (env : envelope.E2eEnvelope) :
+    ∃ d, envelope.E2eEnvelope.impl.expected_id env = ok d ∧
+      d = absModeExpectedId env.mode ∧
+      absNumbers d env.declared = absEnvelopeNumbers env := by
+  obtain ⟨d, hd, heq⟩ := ok_of_spec (e2e_envelope_expected_id_spec env)
+  exact ⟨d, hd, heq, by rw [heq]; rfl⟩
+
+theorem e2e_envelope_wire_header_len_refines (env : envelope.E2eEnvelope) :
+    ∃ n, envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.header_len env = ok n ∧
+      n.val = E2E.headerSize (absModeKind env.mode) :=
+  ok_of_spec (e2e_envelope_header_len_spec env)
+
+theorem e2e_envelope_wire_trailer_len_refines (env : envelope.E2eEnvelope) :
+    ∃ n, envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.trailer_len env = ok n ∧
+      n.val = 0 ∧
+      n.val + E2E.headerSize (absModeKind env.mode) = E2E.headerSize (absModeKind env.mode) := by
+  obtain ⟨n, hn, h0⟩ := ok_of_spec (e2e_envelope_trailer_len_spec env)
+  exact ⟨n, hn, h0, by omega⟩
+
+theorem e2e_envelope_wire_seal_refines (env : envelope.E2eEnvelope)
+    (header payload trailer : Slice U8) :
+    ∃ p, envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.seal env header payload trailer = ok p ∧
+      SealPost env header payload trailer p.1 p.2.1 p.2.2 :=
+  ok_of_spec (e2e_envelope_seal_spec env header payload trailer)
+
+theorem e2e_envelope_wire_verify_refines (env : envelope.E2eEnvelope) (frame : Slice U8) :
+    ∃ r, envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.verify env frame = ok r ∧
+      match r with
+      | .Ok payload =>
+          E2E.verifySerialized (absModeKind env.mode) (absEnvelopeNumbers env) (oct frame) = none ∧
+          oct payload = (oct frame).drop (E2E.headerSize (absModeKind env.mode))
+      | .Err sc =>
+          ∃ fault e, absFault? e = some fault ∧
+            sc.raw.val = ((absErrorCode e).toNat : Int) ∧ sc.raw.val ≠ 0 ∧
+            E2E.verifySerialized (absModeKind env.mode) (absEnvelopeNumbers env) (oct frame) = some fault :=
+  ok_of_spec (e2e_envelope_verify_spec env frame)
 
 end UpWireE2eCore.Headline

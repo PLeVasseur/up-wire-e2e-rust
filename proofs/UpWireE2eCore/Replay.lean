@@ -17,8 +17,6 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unusedTactic false
-set_option linter.unreachableTactic false
 
 theorem testBit_one' (i : Nat) : Nat.testBit 1 i = decide (i = 0) := by
   have := Nat.testBit_two_pow_sub_one 1 i
@@ -103,23 +101,19 @@ theorem replay_seen_mask_spec (w : replay.ReplayWindow) :
   intro i hi
   rw [absWindow_bit]; simp [hi]
 
-theorem wrapping_shr_u64_val (x offset : U64) (ho : offset.val < 64) :
-    (core.num.U64.wrapping_shr x (UScalar.cast UScalarTy.U32 offset)).val = x.val >>> offset.val := by
-  have hc : (UScalar.cast UScalarTy.U32 offset).val = offset.val := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; simp; omega
-  change (UScalar.wrapping_shr x (UScalar.cast UScalarTy.U32 offset)).bv.toNat = x.bv.toNat >>> offset.bv.toNat
+theorem wrapping_shr_u64_u32_val (x : U64) (offset : U32) (ho : offset.val < 64) :
+    (core.num.U64.wrapping_shr x offset).val = x.val >>> offset.val := by
+  change (UScalar.wrapping_shr x offset).bv.toNat = x.bv.toNat >>> offset.bv.toNat
   simp only [UScalar.wrapping_shr, UScalarTy.numBits]
-  change x.bv.toNat >>> ((UScalar.cast UScalarTy.U32 offset).val % 64) = _
-  rw [hc, Nat.mod_eq_of_lt ho]; rfl
+  change x.bv.toNat >>> (offset.val % 64) = _
+  rw [Nat.mod_eq_of_lt ho]; rfl
 
-theorem wrapping_shl_u64_val (x d : U64) (hd : d.val < 64) :
-    (core.num.U64.wrapping_shl x (UScalar.cast UScalarTy.U32 d)).val = (x.val <<< d.val) % 2 ^ 64 := by
-  have hc : (UScalar.cast UScalarTy.U32 d).val = d.val := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; simp; omega
-  change (UScalar.wrapping_shl x (UScalar.cast UScalarTy.U32 d)).bv.toNat = (x.bv.toNat <<< d.bv.toNat) % 2 ^ 64
+theorem wrapping_shl_u64_u32_val (x : U64) (d : U32) (hd : d.val < 64) :
+    (core.num.U64.wrapping_shl x d).val = (x.val <<< d.val) % 2 ^ 64 := by
+  change (UScalar.wrapping_shl x d).bv.toNat = (x.bv.toNat <<< d.bv.toNat) % 2 ^ 64
   simp only [UScalar.wrapping_shl, UScalarTy.numBits]
-  change (x.bv.toNat <<< ((UScalar.cast UScalarTy.U32 d).val % 64)) % 2 ^ 64 = _
-  rw [hc, Nat.mod_eq_of_lt hd]; rfl
+  change (x.bv.toNat <<< (d.val % 64)) % 2 ^ 64 = _
+  rw [Nat.mod_eq_of_lt hd]; rfl
 
 @[step]
 theorem replay_is_seen_spec (w : replay.ReplayWindow) (i : U64) :
@@ -129,7 +123,10 @@ theorem replay_is_seen_spec (w : replay.ReplayWindow) (i : U64) :
   split
   · rename_i h
     have h64 : i.val < 64 := by simp [replay.WINDOW_WIDTH] at h; scalar_tac
-    simp only [bind_ok, lift, WP.spec_ok, UScalar.eq_equiv, UScalar.val_and, wrapping_shr_u64_val w.arrival_mask i h64]
+    step as ⟨i32, hi32⟩
+    have hi32_eq : i32.val = i.val := by rw [hi32]; exact Nat.mod_eq_of_lt (by omega)
+    simp only [bind_ok, lift, WP.spec_ok, UScalar.eq_equiv, UScalar.val_and,
+      wrapping_shr_u64_u32_val w.arrival_mask i32 (by omega), hi32_eq]
     have : (1#u64).val = 1 := rfl
     rw [this]
     simp only [h64, decide_true, Bool.true_and]
@@ -173,14 +170,16 @@ theorem replay_slide_spec (w : replay.ReplayWindow) (c : U64) :
         simp [h0, this]
     · rename_i hlt
       have hlt' : (core.num.U64.saturating_sub c w.high_water).val < 64 := by simp [replay.WINDOW_WIDTH] at hlt; scalar_tac
-      simp only [WP.spec_ok, Replay.Window.mk.injEq, true_and, UScalar.val_or,
-        wrapping_shl_u64_val _ _ hlt']
-      refine ⟨?_, trivial⟩
+      step as ⟨d32, hd32⟩
+      have hd32_eq : d32.val = c.val - w.high_water.val := by
+        rw [hd32, hd]; exact Nat.mod_eq_of_lt (by omega)
+      simp only [Replay.Window.mk.injEq, true_and]
       apply Vector.ext
       intro i hi
-      simp only [Vector.getElem_ofFn]
+      simp only [Vector.getElem_ofFn, UScalar.val_or,
+        wrapping_shl_u64_u32_val w.arrival_mask d32 (by omega), hd32_eq]
       have : (1#u64).val = 1 := rfl
-      rw [Nat.testBit_or, this, testBit_one', Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, bit_ofFn, hd]
+      rw [Nat.testBit_or, this, testBit_one', Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, bit_ofFn]
       by_cases h0 : i = 0
       · simp [h0]
       · by_cases hid : i < c.val - w.high_water.val
@@ -215,14 +214,19 @@ theorem replay_mark_spec (w : replay.ReplayWindow) (c : U64) :
         apply Vector.ext
         intro i hi
         simp [bit_ofFn, show i ≠ w.high_water.val - c.val by omega]
-      · simp only [h2, ↓reduceIte, WP.spec_ok, Replay.mark, absWindow, Replay.Window.mk.injEq, true_and, and_true]
+      · simp only [h2, ↓reduceIte]
         have hlt : (core.num.U64.saturating_sub w.high_water c).val < 64 := by simp [replay.WINDOW_WIDTH] at h2; omega
+        step as ⟨o32, ho32⟩
+        have ho32_eq : o32.val = w.high_water.val - c.val := by
+          rw [ho32, hk]; exact Nat.mod_eq_of_lt (by omega)
+        simp only [Replay.mark, absWindow, Replay.Window.mk.injEq, true_and]
         apply Vector.ext
         intro i hi
-        simp only [Vector.getElem_ofFn, UScalar.val_or, wrapping_shl_u64_val _ _ hlt]
+        simp only [Vector.getElem_ofFn, UScalar.val_or,
+          wrapping_shl_u64_u32_val 1#u64 o32 (by omega), ho32_eq]
         have : (1#u64).val = 1 := rfl
         rw [Nat.testBit_or, this, Nat.one_shiftLeft,
-          Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega)), Nat.testBit_two_pow, bit_ofFn, hk]
+          Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega)), Nat.testBit_two_pow, bit_ofFn]
         by_cases hi' : i = w.high_water.val - c.val
         · simp [hi']
         · simp [hi', hi]; omega
@@ -240,7 +244,7 @@ theorem evicted_eq (w : replay.ReplayWindow) (d : Nat) :
   simp only [Function.comp, evictPred, absWindow, Vector.getElem_ofFn]
   exact Iff.rfl
 
-theorem evicted_loop_unfold (mask d span count idx : U64) :
+theorem evicted_loop_unfold (mask d span count : U64) (idx : U32) :
     replay.ReplayWindow.impl.evicted_loop mask d span count idx =
       (do let r ← replay.ReplayWindow.impl.evicted_loop.body mask d span count idx
           match r with
@@ -251,7 +255,7 @@ theorem evicted_loop_unfold (mask d span count idx : U64) :
 
 theorem evicted_loop_spec (w : replay.ReplayWindow) (d span : U64)
     (hfh : w.epoch_floor.val ≤ w.high_water.val) (hspan : span.val = w.high_water.val - w.epoch_floor.val) :
-    ∀ (t : Nat) (n i : U64), 64 - i.val = t → i.val ≤ 64 → n.val ≤ i.val →
+    ∀ (t : Nat) (n : U64) (i : U32), 64 - i.val = t → i.val ≤ 64 → n.val ≤ i.val →
       replay.ReplayWindow.impl.evicted_loop w.arrival_mask d span n i
         ⦃ r => r.val = n.val + (List.range' i.val (64 - i.val)).countP (evictPred w d.val) ⦄ := by
   intro t
@@ -260,7 +264,7 @@ theorem evicted_loop_spec (w : replay.ReplayWindow) (d span : U64)
     intro n i ht hi hn
     rw [evicted_loop_unfold]
     unfold replay.ReplayWindow.impl.evicted_loop.body
-    have : ¬ i < replay.WINDOW_WIDTH := by simp [replay.WINDOW_WIDTH]; scalar_tac
+    have : ¬ i < 64#u32 := by scalar_tac
     simp only [this, ↓reduceIte, bind_ok, WP.spec_ok]
     have : 64 - i.val = 0 := by omega
     simp [this]
@@ -268,57 +272,59 @@ theorem evicted_loop_spec (w : replay.ReplayWindow) (d span : U64)
     intro n i ht hi hn
     rw [evicted_loop_unfold]
     unfold replay.ReplayWindow.impl.evicted_loop.body
-    have hlt : i < replay.WINDOW_WIDTH := by simp [replay.WINDOW_WIDTH]; scalar_tac
+    have hlt : i < 64#u32 := by scalar_tac
     have hlt' : i.val < 64 := by omega
     have hW : replay.WINDOW_WIDTH.val = 64 := by simp [replay.WINDOW_WIDTH]
-    have hm : (core.num.U64.saturating_sub replay.WINDOW_WIDTH i).val = 64 - i.val := by
-      change (UScalar.saturating_sub _ _).val = _; rw [sat_sub_val, hW]
-    have hi3 : (core.num.U64.saturating_add i 1#u64).val = i.val + 1 :=
-      sat_add_val_of_le i 1#u64 (by scalar_tac)
+    have hi3 : (core.num.U32.saturating_add i 1#u32).val = i.val + 1 :=
+      sat_add_val_of_le i 1#u32 (by scalar_tac)
     have hr : List.range' i.val (64 - i.val) = i.val :: List.range' (i.val + 1) (64 - (i.val + 1)) := by
       rw [show 64 - i.val = (64 - (i.val + 1)) + 1 by omega, List.range'_succ]
-    simp only [hlt, ↓reduceIte, lift, bind_ok]
-    have hstep : (if core.num.U64.saturating_sub replay.WINDOW_WIDTH i ≤ d then
-        if i ≤ span then
-          if (core.num.U64.wrapping_shr w.arrival_mask (UScalar.cast UScalarTy.U32 i) &&& 1#u64) = 0#u64
+    simp only [hlt, ↓reduceIte]
+    step as ⟨i64, hi64⟩
+    have hm : (core.num.U64.saturating_sub replay.WINDOW_WIDTH i64).val = 64 - i.val := by
+      change (UScalar.saturating_sub _ _).val = _; rw [sat_sub_val, hW, hi64]
+    simp only [lift, bind_ok]
+    have hstep : (if core.num.U64.saturating_sub replay.WINDOW_WIDTH i64 ≤ d then
+        if i64 ≤ span then
+          if (core.num.U64.wrapping_shr w.arrival_mask i &&& 1#u64) = 0#u64
           then ok (core.num.U64.saturating_add n 1#u64) else ok n
         else ok n
       else ok n : Result U64)
         ⦃ n1 => n1.val = n.val + (if evictPred w d.val i.val then 1 else 0) ∧ n1.val ≤ i.val + 1 ⦄ := by
-      by_cases h1 : core.num.U64.saturating_sub replay.WINDOW_WIDTH i ≤ d
-      · simp only [show (core.num.U64.saturating_sub replay.WINDOW_WIDTH i ≤ d) = True from eq_true h1, ↓reduceIte]
-        by_cases h2 : i ≤ span
-        · simp only [show (i ≤ span) = True from eq_true h2, ↓reduceIte]
-          by_cases h3 : (core.num.U64.wrapping_shr w.arrival_mask (UScalar.cast UScalarTy.U32 i) &&& 1#u64) = 0#u64
-          · simp only [show ((core.num.U64.wrapping_shr w.arrival_mask (UScalar.cast UScalarTy.U32 i) &&& 1#u64) = 0#u64) = True from eq_true h3, ↓reduceIte, WP.spec_ok]
+      by_cases h1 : core.num.U64.saturating_sub replay.WINDOW_WIDTH i64 ≤ d
+      · simp only [show (core.num.U64.saturating_sub replay.WINDOW_WIDTH i64 ≤ d) = True from eq_true h1, ↓reduceIte]
+        by_cases h2 : i64 ≤ span
+        · simp only [show (i64 ≤ span) = True from eq_true h2, ↓reduceIte]
+          by_cases h3 : (core.num.U64.wrapping_shr w.arrival_mask i &&& 1#u64) = 0#u64
+          · simp only [show ((core.num.U64.wrapping_shr w.arrival_mask i &&& 1#u64) = 0#u64) = True from eq_true h3, ↓reduceIte, WP.spec_ok]
             have hb : w.arrival_mask.val.testBit i.val = false := by
               rw [← shr_and_one_eq_zero]
               have := (UScalar.eq_equiv _ _).mp h3
-              simpa [UScalar.val_and, wrapping_shr_u64_val w.arrival_mask i hlt'] using this
+              simpa [UScalar.val_and, wrapping_shr_u64_u32_val w.arrival_mask i hlt'] using this
             have hq : evictPred w d.val i.val = true := by
               simp only [evictPred, hb, Bool.not_false, Bool.and_true, decide_eq_true_eq]; scalar_tac
             have hn1 : (core.num.U64.saturating_add n 1#u64).val = n.val + 1 :=
               sat_add_val_of_le n 1#u64 (by scalar_tac)
             simp only [hq, ↓reduceIte, hn1]; exact ⟨trivial, by omega⟩
-          · simp only [show ((core.num.U64.wrapping_shr w.arrival_mask (UScalar.cast UScalarTy.U32 i) &&& 1#u64) = 0#u64) = False from eq_false h3, ↓reduceIte, WP.spec_ok]
+          · simp only [show ((core.num.U64.wrapping_shr w.arrival_mask i &&& 1#u64) = 0#u64) = False from eq_false h3, ↓reduceIte, WP.spec_ok]
             have hb : w.arrival_mask.val.testBit i.val = true := by
               rw [← shr_and_one_eq_one]
-              have h3' : ¬ (core.num.U64.wrapping_shr w.arrival_mask (UScalar.cast UScalarTy.U32 i) &&& 1#u64).val = 0 :=
+              have h3' : ¬ (core.num.U64.wrapping_shr w.arrival_mask i &&& 1#u64).val = 0 :=
                 fun h => h3 ((UScalar.eq_equiv _ _).mpr (by simpa using h))
-              simp only [UScalar.val_and, wrapping_shr_u64_val w.arrival_mask i hlt'] at h3'
+              simp only [UScalar.val_and, wrapping_shr_u64_u32_val w.arrival_mask i hlt'] at h3'
               have : (w.arrival_mask.val >>> i.val) &&& 1 < 2 := by rw [Nat.and_one_is_mod]; omega
               have : (1#u64).val = 1 := rfl
               simp only [this] at h3'; omega
             have hq : evictPred w d.val i.val = false := by simp [evictPred, hb]
             simp only [hq]; simp; omega
-        · simp only [show (i ≤ span) = False from eq_false h2, ↓reduceIte, WP.spec_ok]
+        · simp only [show (i64 ≤ span) = False from eq_false h2, ↓reduceIte, WP.spec_ok]
           have hq : evictPred w d.val i.val = false := by simp only [evictPred]; simp; scalar_tac
           simp only [hq]; simp; omega
-      · simp only [show (core.num.U64.saturating_sub replay.WINDOW_WIDTH i ≤ d) = False from eq_false h1, ↓reduceIte, WP.spec_ok]
+      · simp only [show (core.num.U64.saturating_sub replay.WINDOW_WIDTH i64 ≤ d) = False from eq_false h1, ↓reduceIte, WP.spec_ok]
         have hq : evictPred w d.val i.val = false := by simp only [evictPred]; simp; scalar_tac
         simp only [hq]; simp; omega
     step with hstep as ⟨n1, hn1, hn1b⟩
-    have := ih n1 (core.num.U64.saturating_add i 1#u64) (by omega) (by omega) (by omega)
+    have := ih n1 (core.num.U32.saturating_add i 1#u32) (by omega) (by omega) (by omega)
     apply WP.spec_mono this
     intro r hr'
     rw [hr', hn1, hi3, hr, List.countP_cons]
@@ -344,7 +350,7 @@ theorem replay_evicted_spec (w : replay.ReplayWindow) (d : U64) :
     have hspan : (core.num.U64.saturating_sub w.high_water w.epoch_floor).val = w.high_water.val - w.epoch_floor.val := by
       change (UScalar.saturating_sub _ _).val = _; exact sat_sub_val w.high_water w.epoch_floor
     simp only [lift, bind_ok]
-    step with evicted_loop_spec w d (core.num.U64.saturating_sub w.high_water w.epoch_floor) hfh hspan 64 0#u64 0#u64 rfl (by simp) (by simp) as ⟨r, hr⟩
+    step with evicted_loop_spec w d (core.num.U64.saturating_sub w.high_water w.epoch_floor) hfh hspan 64 0#u64 0#u32 rfl (by simp) (by simp) as ⟨r, hr⟩
     have hle64 : (List.range' 0 64).countP (evictPred w d.val) ≤ 64 := by
       simpa using List.countP_le_length (p := evictPred w d.val) (l := List.range' 0 64)
     rw [hr]

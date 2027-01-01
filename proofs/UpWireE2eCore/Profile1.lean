@@ -19,9 +19,6 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unusedTactic false
-set_option linter.unnecessarySimpa false
-set_option linter.unnecessarySeqFocus false
 
 def absFrameKind : profile1.FrameKind → E2E.Kind
   | .Topic => .topic
@@ -69,24 +66,23 @@ theorem read_crc_spec (k : profile1.FrameKind) (f : Slice U8) :
   unfold profile1.read_crc
   step as ⟨o, ho⟩
   step as ⟨x, hx⟩
+  step as ⟨r, hr⟩
   have hlt := field_lt (oct f) o.val 8
-  have hcast : (UScalar.cast UScalarTy.U64 x).val = x.val := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; simp [hx]; norm_num at hlt; omega
-  simp [E2E.stored, hcast, hx, ho]
+  have hmod : x.val % 2 ^ 64 = x.val :=
+    Nat.mod_eq_of_lt (by rw [hx]; norm_num at hlt ⊢; exact hlt)
+  rw [hr, hmod, hx, ho]; rfl
 
 @[step]
 theorem read_stamp_spec (f : Slice U8) :
     profile1.read_stamp f ⦃ s => absStamp s = E2E.stamp (oct f) ∧ StampWF s ⦄ := by
   unfold profile1.read_stamp
   step as ⟨a, ha⟩
-  try simp only [lift, bind_ok]
+  step as ⟨c, hc⟩
   step as ⟨d, hd⟩
   have hlt := field_lt (oct f) 8 6
   have hlt2 := field_lt (oct f) 14 10
-  have hcv : (UScalar.cast UScalarTy.U64 a).val = E2E.field (oct f) 8 6 := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; simp [ha]
-    have h64 : 2 ^ UScalarTy.U64.numBits = 2 ^ 64 := rfl
-    norm_num at hlt h64 ⊢; omega
+  have hcv : c.val = E2E.field (oct f) 8 6 := by
+    rw [hc, ha]; exact Nat.mod_eq_of_lt (by norm_num at hlt ⊢; omega)
   refine ⟨by simp [absStamp, E2E.stamp, hcv, hd], ?_, ?_⟩
   · simp only [CounterWF, hcv]; norm_num at hlt ⊢; omega
   · simp only [IncarnationWF, hd]; norm_num at hlt2 ⊢; omega
@@ -96,12 +92,10 @@ theorem read_data_id_spec (f : Slice U8) (o : Usize) :
     profile1.read_data_id f o ⦃ d => d.raw.val = E2E.field (oct f) o.val 4 ⦄ := by
   unfold profile1.read_data_id
   step as ⟨x, hx⟩
-  try simp only [lift, bind_ok]
-  have hlt := field_lt (oct f) o.val 4
-  have hcast : (UScalar.cast UScalarTy.U32 x).val = E2E.field (oct f) o.val 4 := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq] <;> simp [hx] <;> omega
+  step as ⟨y, hy⟩
   step as ⟨d, hd⟩
-  rw [hd, hcast]
+  have hlt := field_lt (oct f) o.val 4
+  rw [hd, hy, hx, Nat.mod_eq_of_lt (by norm_num at hlt ⊢; exact hlt)]
 
 @[step]
 theorem read_response_fields_spec (f : Slice U8) :
@@ -109,19 +103,20 @@ theorem read_response_fields_spec (f : Slice U8) :
       rowOf r = (E2E.field (oct f) 29 1, E2E.field (oct f) 30 2, E2E.field (oct f) 32 1) ⦄ := by
   unfold profile1.read_response_fields
   step as ⟨a, ha⟩
-  try simp only [lift, bind_ok]
+  step as ⟨a1, ha1⟩
   step as ⟨b, hb⟩
-  try simp only [lift, bind_ok]
+  step as ⟨b1, hb1⟩
   step as ⟨c, hc⟩
+  step as ⟨c1, hc1⟩
   have h1 := field_lt (oct f) 29 1
   have h2 := field_lt (oct f) 30 2
   have h3 := field_lt (oct f) 32 1
-  have e1 : (UScalar.cast UScalarTy.U8 a).val = E2E.field (oct f) 29 1 := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq] <;> simp [ha] <;> omega
-  have e2 : (UScalar.cast UScalarTy.U16 b).val = E2E.field (oct f) 30 2 := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq] <;> simp [hb] <;> omega
-  have e3 : (UScalar.cast UScalarTy.U8 c).val = E2E.field (oct f) 32 1 := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq] <;> simp [hc] <;> omega
+  have e1 : a1.val = E2E.field (oct f) 29 1 := by
+    rw [ha1, ha]; exact Nat.mod_eq_of_lt (by norm_num at h1 ⊢; exact h1)
+  have e2 : b1.val = E2E.field (oct f) 30 2 := by
+    rw [hb1, hb]; exact Nat.mod_eq_of_lt (by norm_num at h2 ⊢; exact h2)
+  have e3 : c1.val = E2E.field (oct f) 32 1 := by
+    rw [hc1, hc]; exact Nat.mod_eq_of_lt (by norm_num at h3 ⊢; exact h3)
   simp only [rowOf, e1, e2, e3]
 
 /-- `some` exactly when the whole header is present. -/
@@ -192,9 +187,10 @@ theorem protected_header_declared_extent_spec (h : profile1.ProtectedHeader) :
   unfold profile1.ProtectedHeader.impl.declared_extent
   simp only [lift, bind_ok]
   step as ⟨x, hx⟩
+  step as ⟨e, he⟩
   rw [oct_to_slice] at hx
   have hlt := field_lt (octA h.raw_octets) 4 4
-  rw [UScalar.cast_val_mod_pow_of_inBounds_eq] <;> simp [hx] <;> omega
+  rw [he, hx, Nat.mod_eq_of_lt (by norm_num at hlt ⊢; exact hlt)]
 
 @[step]
 theorem protected_header_stamp_spec (h : profile1.ProtectedHeader) :
@@ -312,21 +308,20 @@ theorem check_echo_spec (v : profile1.VerifiedPayload) (e : response.ReplyExpect
           have hst' := hst.mpr ⟨hc, hi⟩
           step as ⟨f, hf⟩
           simp only [rowOf, Prod.mk.injEq] at hf
-          simp only [lift, bind_ok, up_core.status.UStatusCode.impl.raw_code]
-          have hcast : (UScalar.hcast IScalarTy.I32 f.status).val = (E2E.field (oct v.frame_octets) 30 2 : Int) := by
-            have := f.status.hBounds
-            rw [UScalar.hcast_val_eq, ← hf.2.1]; simp at this ⊢
-            exact Int.bmod_eq_of_le (by omega) (by omega)
+          step as ⟨st, hstat⟩
+          simp only [up_core.status.UStatusCode.impl.raw_code, bind_ok]
+          have hstat' : st.val = (E2E.field (oct v.frame_octets) 30 2 : Int) := by
+            rw [hstat, hf.2.1]
           split
           · rename_i hx
             have hne : (E2E.field (oct v.frame_octets) 30 2 : Int) ≠ e.outer_commstatus.raw.val := by
-              rw [← hcast]; intro x
+              rw [← hstat']; intro x
               rw [bne_iff_ne] at hx
               exact hx ((IScalar.eq_equiv _ _).mpr x)
             simp [EchoCause, E2E.echoes, absReplyExpectation, hne]
           · rename_i hx
             have heq : (E2E.field (oct v.frame_octets) 30 2 : Int) = e.outer_commstatus.raw.val := by
-              rw [← hcast]
+              rw [← hstat']
               simp only [bne_iff_ne, ne_eq, not_not] at hx
               rw [hx]
             simp [E2E.echoes, absReplyExpectation, h', hst', heq]
@@ -392,16 +387,20 @@ theorem check_integrity_spec (k : profile1.FrameKind) (c : profile1.CoveredFrame
   · rename_i h1
     have hle : E2E.headerSize (absFrameKind k) ≤ f.val.length := by simp at h1; scalar_tac
     step as ⟨a, ha⟩
-    simp only [lift, bind_ok]
-    have hcv : (UScalar.cast UScalarTy.U128 f.len).val = f.val.length := by simp
+    step as ⟨a64, ha64⟩
+    step as ⟨l64, hl64⟩
+    have ha64' : a64.val = E2E.field (oct f) 4 4 := by
+      have hlt := field_lt (oct f) 4 4
+      rw [ha64, ha, Nat.mod_eq_of_lt (by norm_num at hlt ⊢; omega)]
+    have hl64' : l64.val = f.val.length := by simpa using hl64
     split
     · rename_i h2
       rw [bne_true_val] at h2
-      have : E2E.field (oct f) 4 4 ≠ f.val.length := by rw [← ha, ← hcv]; exact h2
+      have : E2E.field (oct f) 4 4 ≠ f.val.length := by rw [← ha64', ← hl64']; exact h2
       simp [E2E.integrity, hlen, this, absFault?]
     · rename_i h2
       rw [bne_true_val, not_not] at h2
-      have h2' : E2E.field (oct f) 4 4 = f.val.length := by rw [← ha, ← hcv]; exact h2
+      have h2' : E2E.field (oct f) 4 4 = f.val.length := by rw [← ha64', ← hl64']; exact h2
       step with check_method_fields_spec as ⟨b, hb⟩
       split
       · rename_i h3
@@ -694,30 +693,29 @@ theorem frame_extent_spec (k : profile1.FrameKind) (n : Usize) :
       | none => 2 ^ 32 ≤ E2E.headerSize (absFrameKind k) + n.val ⦄ := by
   unfold profile1.frame_extent
   step as ⟨h, hh⟩
+  step as ⟨h64, hh64⟩
+  step as ⟨n64, hn64⟩
   simp only [lift, bind_ok]
   have hu32 : (profile1.MAX_EXTENT).val = 2 ^ 32 - 1 := max_extent_val
-  have hle := headerSize_le_48 k
-  have hn := usize_lt n
-  have hv : (core.num.U128.saturating_add (UScalar.cast UScalarTy.U128 h) (UScalar.cast UScalarTy.U128 n)).val =
-      E2E.headerSize (absFrameKind k) + n.val := by
+  have h64max : UScalar.max UScalarTy.U64 = 2 ^ 64 - 1 := by scalar_tac
+  have hv : (core.num.U64.saturating_add h64 n64).val =
+      min (2 ^ 64 - 1) (E2E.headerSize (absFrameKind k) + n.val) := by
     change (UScalar.saturating_add _ _).val = _
-    have h128 : UScalar.max UScalarTy.U128 = 2 ^ 128 - 1 := by scalar_tac
-    rw [sat_add_val_of_le _ _ (by simp only [cast_u128_usize, h128]; omega)]
-    simp only [cast_u128_usize, hh]
+    rw [sat_add_val, h64max, hh64, hh, hn64]
   split
   · rename_i hg
-    have hg' : (core.num.U128.saturating_add (UScalar.cast UScalarTy.U128 h) (UScalar.cast UScalarTy.U128 n)).val >
-      (profile1.MAX_EXTENT).val := hg
+    have hg' : (core.num.U64.saturating_add h64 n64).val > (profile1.MAX_EXTENT).val := hg
     rw [hv, hu32] at hg'
     simp only [WP.spec_ok]; omega
   · rename_i hg
-    have hg' : ¬ (core.num.U128.saturating_add (UScalar.cast UScalarTy.U128 h) (UScalar.cast UScalarTy.U128 n)).val >
-      (profile1.MAX_EXTENT).val := hg
+    have hg' : ¬ (core.num.U64.saturating_add h64 n64).val > (profile1.MAX_EXTENT).val := hg
     rw [hv, hu32] at hg'
-    have hc : (UScalar.cast UScalarTy.U32 (core.num.U128.saturating_add (UScalar.cast UScalarTy.U128 h)
-        (UScalar.cast UScalarTy.U128 n))).val = E2E.headerSize (absFrameKind k) + n.val := by
-      rw [UScalar.cast_val_mod_pow_of_inBounds_eq, hv]; simp; omega
-    simp only [WP.spec_ok]; exact ⟨hc, by rw [hc]; omega⟩
+    step as ⟨e, he⟩
+    have hex : (core.num.U64.saturating_add h64 n64).val = E2E.headerSize (absFrameKind k) + n.val := by
+      omega
+    have hev : e.val = E2E.headerSize (absFrameKind k) + n.val := by
+      rw [he, hex]; exact Nat.mod_eq_of_lt (by omega)
+    exact ⟨hev, by omega⟩
 
 theorem protect_origin_spec (kind : profile1.OriginKind) (origin_id : data_id.DataId)
     (s : stamp.SequenceStamp) (payload : Slice U8) :
@@ -912,5 +910,71 @@ theorem protect_reply_spec (reply : response.ReplyDescriptor) (payload : Slice U
     step with seal_header_spec oct6 .Response payload (specReplyFront reply extent)
       (by simp [hfl, absFrameKind, E2E.headerSize]) h6 as ⟨ph, hknd, habs⟩
     exact ⟨ph, rfl, hknd, fun hw => ⟨_, specReplyFront_eq_replyHeader reply extent (by omega) hw, habs⟩⟩
+
+/-- Wire `UCode` reported by `E2eError::to_status_code` (always non-OK). -/
+def absErrorCode : profile1.E2eError → UCode
+  | .Corrupt => .dataLoss
+  | .UndeclaredId => .permissionDenied
+  | .IdentityMismatch => .invalidArgument
+  | .ExtentOverflow => .outOfRange
+  | .CounterOutOfRange => .outOfRange
+  | .StartOutOfRange => .outOfRange
+  | .IncarnationOutOfRange => .outOfRange
+  | .InvalidResultCode => .invalidArgument
+  | .InvalidStatusCode => .invalidArgument
+  | .InvalidRefusalCode => .invalidArgument
+
+theorem absErrorCode_ne_ok (e : profile1.E2eError) : absErrorCode e ≠ .ok := by
+  cases e <;> decide
+
+@[step]
+theorem ustatus_from_code_spec (c : up_core.status.UCode) :
+    up_core.status.UStatusCode.impl.from_code c ⦃ sc =>
+      sc.raw.val = ((absUCode c).toNat : Int) ⦄ := by
+  unfold up_core.status.UStatusCode.impl.from_code
+  step as ⟨i, hi⟩
+  exact hi
+
+@[step]
+theorem ustatus_invalid_argument_spec :
+    up_core.status.UStatusCode.impl.INVALID_ARGUMENT ⦃ sc =>
+      sc.raw.val = (UCode.invalidArgument.toNat : Int) ⦄ := by
+  unfold up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+  exact ustatus_from_code_spec .InvalidArgument
+
+@[step]
+theorem ustatus_permission_denied_spec :
+    up_core.status.UStatusCode.impl.PERMISSION_DENIED ⦃ sc =>
+      sc.raw.val = (UCode.permissionDenied.toNat : Int) ⦄ := by
+  unfold up_core.status.UStatusCode.impl.PERMISSION_DENIED
+  exact ustatus_from_code_spec .PermissionDenied
+
+@[step]
+theorem ustatus_out_of_range_spec :
+    up_core.status.UStatusCode.impl.OUT_OF_RANGE ⦃ sc =>
+      sc.raw.val = (UCode.outOfRange.toNat : Int) ⦄ := by
+  unfold up_core.status.UStatusCode.impl.OUT_OF_RANGE
+  exact ustatus_from_code_spec .OutOfRange
+
+@[step]
+theorem ustatus_data_loss_spec :
+    up_core.status.UStatusCode.impl.DATA_LOSS ⦃ sc =>
+      sc.raw.val = (UCode.dataLoss.toNat : Int) ⦄ := by
+  unfold up_core.status.UStatusCode.impl.DATA_LOSS
+  exact ustatus_from_code_spec .DataLoss
+
+@[step]
+theorem e2e_error_to_status_code_spec (e : profile1.E2eError) :
+    profile1.E2eError.impl.to_status_code e ⦃ sc =>
+      sc.raw.val = ((absErrorCode e).toNat : Int) ∧ sc.raw.val ≠ 0 ⦄ := by
+  cases e <;>
+    simp only [profile1.E2eError.impl.to_status_code, absErrorCode,
+      up_core.status.UStatusCode.impl.DATA_LOSS,
+      up_core.status.UStatusCode.impl.PERMISSION_DENIED,
+      up_core.status.UStatusCode.impl.INVALID_ARGUMENT,
+      up_core.status.UStatusCode.impl.OUT_OF_RANGE,
+      up_core.status.UStatusCode.impl.from_code,
+      up_core.status.UCode.impl.to_i32, bind_ok, WP.spec_ok, UCode.toNat] <;>
+    decide
 
 end UpWireE2eCore

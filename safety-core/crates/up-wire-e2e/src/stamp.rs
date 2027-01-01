@@ -113,8 +113,10 @@ impl Incarnation {
     /// # Ok::<(), E2eError>(())
     /// ```
     pub const fn from_start(start: StartMillis, entropy: u32) -> Self {
+        let [s0, s1, s2, s3, s4, s5, s6, s7] = start.raw.to_be_bytes();
+        let [e0, e1, e2, e3] = entropy.to_be_bytes();
         Self {
-            raw: ((start.raw as u128) << 32) | (entropy as u128),
+            raw: u128::from_be_bytes([0, 0, 0, 0, s0, s1, s2, s3, s4, s5, s6, s7, e0, e1, e2, e3]),
         }
     }
 
@@ -176,6 +178,6 @@ impl core::fmt::Display for Incarnation {
 impl core::fmt::Display for SequenceStamp {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::display::pad(f, format_args!("{}@{}", self.counter, self.incarnation))
+        write!(f, "{}@{}", self.counter, self.incarnation)
     }
 }

@@ -14,8 +14,6 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unusedTactic false
-set_option linter.unnecessarySimpa false
 
 /-! ### Literal all-ones constants (`u64::MAX`, `u32::MAX` spelled as literals in Rust) -/
 
@@ -206,66 +204,76 @@ theorem writeLE_mod : ∀ (w n : Nat), writeLE w (n % 256 ^ w) = writeLE w n
 theorem writeBE_mod (w n : Nat) : writeBE w (n % 256 ^ w) = writeBE w n := by
   simp [writeBE, writeLE_mod]
 
-@[step]
-theorem encode_u16_big_endian_spec (x : U16) :
-    checksum.encode_u16_big_endian x ⦃ r => r.val = (writeBE 2 x.val).map mk8 ⦄ := by
-  unfold checksum.encode_u16_big_endian
-  step*
-  simp [Array.make, writeBE_2, cast_u8_mk, *, Nat.shiftRight_eq_div_pow]
+theorem writeLE_length : ∀ (w n : Nat), (writeLE w n).length = w
+  | 0, _ => rfl
+  | w + 1, n => by simp [writeLE, writeLE_length w (n / 256)]
 
-@[step]
-theorem encode_u32_big_endian_spec (x : U32) :
-    checksum.encode_u32_big_endian x ⦃ r => r.val = (writeBE 4 x.val).map mk8 ⦄ := by
-  unfold checksum.encode_u32_big_endian
-  step*
-  simp [Array.make, writeBE_4, cast_u8_mk, *, Nat.shiftRight_eq_div_pow]
+theorem writeBE_length (w n : Nat) : (writeBE w n).length = w := by
+  simp [writeBE, writeLE_length]
 
-@[step]
-theorem encode_u48_big_endian_spec (x : U64) :
-    checksum.encode_u48_big_endian x ⦃ r => r.val = (writeBE 6 x.val).map mk8 ⦄ := by
-  unfold checksum.encode_u48_big_endian
-  step*
-  simp [Array.make, writeBE_6, cast_u8_mk, *, Nat.shiftRight_eq_div_pow]
+theorem writeLE_getElem : ∀ (w n i : Nat) (hi : i < w),
+    (writeLE w n)[i]'(by rw [writeLE_length]; exact hi) = BitVec.ofNat 8 (n / 256 ^ i)
+  | 0, _, _, hi => by omega
+  | w + 1, n, 0, _ => by simp [writeLE]
+  | w + 1, n, i + 1, hi => by
+    simp only [writeLE, List.getElem_cons_succ]
+    rw [writeLE_getElem w (n / 256) i (by omega), Nat.div_div_eq_div_mul, Nat.pow_succ']
 
-@[step]
-theorem encode_u64_big_endian_spec (x : U64) :
-    checksum.encode_u64_big_endian x ⦃ r => r.val = (writeBE 8 x.val).map mk8 ⦄ := by
-  unfold checksum.encode_u64_big_endian
-  step*
-  simp [Array.make, writeBE_8, cast_u8_mk, *, Nat.shiftRight_eq_div_pow]
+theorem writeBE_getElem (w n j : Nat) (hj : j < w) :
+    (writeBE w n)[j]'(by rw [writeBE_length]; exact hj) = BitVec.ofNat 8 (n / 256 ^ (w - 1 - j)) := by
+  have hl : (writeLE w n).length = w := writeLE_length w n
+  simp only [writeBE, List.getElem_reverse]
+  have hi : (writeLE w n).length - 1 - j = w - 1 - j := by omega
+  simp only [hi]
+  exact writeLE_getElem w n (w - 1 - j) (by omega)
 
-theorem encode_u64_big_endian_safety (x : U64) :
-    checksum.encode_u64_big_endian x ⦃ r => absBytesA r = Safety.bigEndian 8 x.val ⦄ := by
-  apply WP.spec_mono (encode_u64_big_endian_spec x)
-  intro r hr
-  simp [absBytesA, Safety.bigEndian, hr, List.map_map, Function.comp_def]
+theorem array_getElem_of_toBEBytes {n : Usize} (a : Array U8 n) (w m j : Nat)
+    (h : a.val = (writeBE w m).map (@UScalar.mk UScalarTy.U8)) (hj : j < n.val) (hw : w = n.val) :
+    a.val[j]'(by simp [hj]) = mk8 (BitVec.ofNat 8 (m / 256 ^ (w - 1 - j))) := by
+  have hlt : j < w := by omega
+  have hget : a.val[j]'(by simp [hj]) =
+      ((writeBE w m).map (@UScalar.mk UScalarTy.U8))[j]'(by simp [writeBE_length, hlt]) := by
+    simp only [h]
+  rw [hget, List.getElem_map, writeBE_getElem w m j hlt]
+  rfl
 
-@[step]
-theorem encode_u80_big_endian_spec (x : U128) :
-    checksum.encode_u80_big_endian x ⦃ r => r.val = (writeBE 10 x.val).map mk8 ⦄ := by
-  unfold checksum.encode_u80_big_endian
-  step*
-  simp [Array.make, writeBE_10, cast_u8_mk, *, Nat.shiftRight_eq_div_pow]
+theorem toLEBytes_eq_writeLE (k : Nat) (b : BitVec (8 * k)) :
+    b.toLEBytes = writeLE k b.toNat := by
+  apply List.ext_getElem
+  · rw [BitVec.toLEBytes_length, writeLE_length]; omega
+  · intro i h1 h2
+    have hik : i < k := by rw [writeLE_length] at h2; exact h2
+    rw [writeLE_getElem k b.toNat i hik]
+    apply BitVec.eq_of_toNat_eq
+    apply Nat.eq_of_testBit_eq
+    intro j
+    by_cases hj : j < 8
+    · have htb := BitVec.toLEBytes_getElem_testBit b i j h1 ⟨hj, by omega⟩
+      change (b.toLEBytes[i]'h1).testBit j = _
+      rw [htb, BitVec.getElem_eq_testBit_toNat, BitVec.toNat_ofNat]
+      rw [Nat.testBit_mod_two_pow, decide_eq_true hj, Bool.true_and]
+      rw [show (256 : Nat) ^ i = 2 ^ (8 * i) by rw [show (256 : Nat) = 2 ^ 8 by rfl, ← Nat.pow_mul]]
+      rw [← Nat.shiftRight_eq_div_pow, Nat.testBit_shiftRight]
+    · have hfa := BitVec.toLEBytes_getElem_testBit_eq_false b i j h1 (.inl (by omega))
+      change (b.toLEBytes[i]'h1).testBit j = _
+      rw [hfa, BitVec.toNat_ofNat, Nat.testBit_mod_two_pow]
+      simp [show ¬ j < 8 by omega]
 
-theorem list_eta8 {α : Type} (l : List α) (h : l.length = 8) :
-    l = [l[0]'(by rw [h]; decide), l[1]'(by rw [h]; decide), l[2]'(by rw [h]; decide),
-         l[3]'(by rw [h]; decide), l[4]'(by rw [h]; decide), l[5]'(by rw [h]; decide),
-         l[6]'(by rw [h]; decide), l[7]'(by rw [h]; decide)] := by
-  rcases l with _ | ⟨a0, l⟩; · simp at h
-  rcases l with _ | ⟨a1, l⟩; · simp at h
-  rcases l with _ | ⟨a2, l⟩; · simp at h
-  rcases l with _ | ⟨a3, l⟩; · simp at h
-  rcases l with _ | ⟨a4, l⟩; · simp at h
-  rcases l with _ | ⟨a5, l⟩; · simp at h
-  rcases l with _ | ⟨a6, l⟩; · simp at h
-  rcases l with _ | ⟨a7, l⟩; · simp at h
-  rcases l with _ | ⟨_, _⟩
-  · rfl
-  · simp at h
+theorem toBEBytes_eq_writeBE (k : Nat) (b : BitVec (8 * k)) :
+    b.toBEBytes = writeBE k b.toNat := by
+  simp only [BitVec.toBEBytes, writeBE, toLEBytes_eq_writeLE]
+
+theorem readBE_append (a b : Bytes) : readBE (a ++ b) = readBE a * 256 ^ b.length + readBE b := by
+  induction b using List.reverseRecOn with
+  | nil => simp [readBE, readLE]
+  | append_singleton l x ih =>
+    rw [← List.append_assoc, readBE_append_single, ih, readBE_append_single]
+    simp [pow_succ]; ring
 
 theorem mul_pow_or_add (a b : Nat) : ∀ k, b < 2 ^ k → (a * 2 ^ k) ||| b = a * 2 ^ k + b
-  | 0, hb => by have hb0 : b = 0 := by omega
-                rw [hb0]; simp
+  | 0, hb => by
+    have hb0 : b = 0 := by omega
+    rw [hb0]; simp
   | k + 1, hb => by
     have ih := mul_pow_or_add a (b / 2) k (by rw [Nat.pow_succ] at hb; omega)
     have h1 : (a * 2 ^ (k + 1)) ||| b = 2 * ((a * 2 ^ k) ||| (b / 2)) + b % 2 := by
@@ -284,6 +292,297 @@ theorem mul_pow_or_add (a b : Nat) : ∀ k, b < 2 ^ k → (a * 2 ^ k) ||| b = a 
         have hdiv2 : (2 * (a * 2 ^ k ||| b / 2) + b % 2) / 2 = a * 2 ^ k ||| b / 2 := by omega
         rw [hdiv1, hdiv2, Nat.testBit_or]
     rw [h1, ih, Nat.pow_succ, ← Nat.mul_assoc]; omega
+
+theorem fromLEBytes_toNat : ∀ (l : List (BitVec 8)), (BitVec.fromLEBytes l).toNat = readLE l
+  | [] => by simp [BitVec.fromLEBytes, readLE]
+  | b :: l => by
+    have ih := fromLEBytes_toNat l
+    have hlt : readLE l < 256 ^ l.length := readLE_lt l
+    have hpow : 256 ^ l.length = 2 ^ (8 * l.length) := by
+      rw [show (256 : Nat) = 2 ^ 8 by rfl, ← Nat.pow_mul]
+    have hlt2 : readLE l < 2 ^ (8 * l.length) := by omega
+    have hltW : readLE l * 2 ^ 8 < 2 ^ (8 * (l.length + 1)) := by
+      rw [Nat.mul_add, Nat.mul_one, Nat.pow_add]
+      exact Nat.mul_lt_mul_of_pos_right hlt2 (by decide)
+    have hb256 : b.toNat < 2 ^ (8 * (l.length + 1)) :=
+      lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega))
+    simp only [BitVec.fromLEBytes, List.length_cons, readLE, BitVec.toNat_or,
+      BitVec.toNat_setWidth, BitVec.toNat_shiftLeft, ih]
+    rw [Nat.mod_eq_of_lt hb256, Nat.mod_eq_of_lt (lt_of_lt_of_le hlt2 (Nat.pow_le_pow_right (by decide) (by omega)))]
+    rw [Nat.shiftLeft_eq, Nat.mod_eq_of_lt hltW, Nat.or_comm, mul_pow_or_add _ _ 8 b.isLt]
+    omega
+
+theorem fromBEBytes_toNat (l : List (BitVec 8)) : (BitVec.fromBEBytes l).toNat = readBE l := by
+  simp only [BitVec.fromBEBytes, BitVec.toNat_cast, readBE, fromLEBytes_toNat]
+
+theorem from_be_bytes_u16_val (a : Array U8 2#usize) :
+    (core.num.U16.from_be_bytes a).val = readBE (octA a) := by
+  simp only [UScalar.val, core.num.U16.from_be_bytes, BitVec.toNat_cast, fromBEBytes_toNat]; rfl
+
+theorem from_be_bytes_u32_val (a : Array U8 4#usize) :
+    (core.num.U32.from_be_bytes a).val = readBE (octA a) := by
+  simp only [UScalar.val, core.num.U32.from_be_bytes, BitVec.toNat_cast, fromBEBytes_toNat]; rfl
+
+theorem from_be_bytes_u64_val (a : Array U8 8#usize) :
+    (core.num.U64.from_be_bytes a).val = readBE (octA a) := by
+  simp only [UScalar.val, core.num.U64.from_be_bytes, BitVec.toNat_cast, fromBEBytes_toNat]; rfl
+
+theorem from_be_bytes_u128_val (a : Array U8 16#usize) :
+    (core.num.U128.from_be_bytes a).val = readBE (octA a) := by
+  simp only [UScalar.val, core.num.U128.from_be_bytes, BitVec.toNat_cast, fromBEBytes_toNat]; rfl
+
+theorem readLE_writeLE : ∀ (w n : Nat), readLE (writeLE w n) = n % 256 ^ w
+  | 0, n => by simp [writeLE, readLE, Nat.mod_one]
+  | w + 1, n => by
+    simp only [writeLE, readLE, readLE_writeLE w (n / 256), BitVec.toNat_ofNat]
+    have hp : 256 ^ (w + 1) = 256 * 256 ^ w := by rw [Nat.pow_succ']
+    have hdm : n = 256 * (n / 256) + n % 256 := (Nat.div_add_mod n 256).symm
+    have hq : n / 256 = 256 ^ w * (n / 256 / 256 ^ w) + n / 256 % 256 ^ w :=
+      (Nat.div_add_mod (n / 256) (256 ^ w)).symm
+    have hlt : n % 256 + 256 * (n / 256 % 256 ^ w) < 256 * 256 ^ w := by
+      have h1 : n % 256 < 256 := Nat.mod_lt n (by decide)
+      have h2 : n / 256 % 256 ^ w < 256 ^ w := Nat.mod_lt _ (Nat.pos_of_ne_zero (by positivity))
+      omega
+    have h28 : (2 : Nat) ^ 8 = 256 := rfl
+    rw [hp, h28]
+    conv_rhs => rw [hdm, hq]
+    have heq : 256 * (256 ^ w * (n / 256 / 256 ^ w) + n / 256 % 256 ^ w) + n % 256 =
+        (n % 256 + 256 * (n / 256 % 256 ^ w)) + (256 * 256 ^ w) * (n / 256 / 256 ^ w) := by ring
+    rw [heq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
+
+theorem readBE_writeBE (w n : Nat) : readBE (writeBE w n) = n % 256 ^ w := by
+  simp [readBE, writeBE, readLE_writeLE]
+
+@[step]
+theorem usize_to_u64_spec (x : Usize) : checksum.usize_to_u64 x ⦃ r => r.val = x.val ⦄ := by
+  unfold checksum.usize_to_u64
+  simp only [WP.spec_ok]
+  have hx := usize_lt x
+  rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; simp; omega
+
+@[step]
+theorem u8_to_u64_spec (x : U8) : checksum.u8_to_u64 x ⦃ r => r.val = x.val ⦄ := by
+  unfold checksum.u8_to_u64
+  simp only [WP.spec_ok, from_be_bytes_u64_val, octA, Array.make, Array.from_val,
+    List.map_cons, List.map_nil]
+  simp [readBE, readLE]
+
+@[step]
+theorem u32_to_u64_spec (x : U32) : checksum.u32_to_u64 x ⦃ r => r.val = x.val ⦄ := by
+  unfold checksum.u32_to_u64
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 4 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 4 x.val
+  step as ⟨b0, hb0⟩
+  step as ⟨b1, hb1⟩
+  step as ⟨b2, hb2⟩
+  step as ⟨b3, hb3⟩
+  rw [from_be_bytes_u64_val]
+  simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+    hb0, hb1, hb2, hb3, hget 0 ha (by decide) rfl, hget 1 ha (by decide) rfl,
+    hget 2 ha (by decide) rfl, hget 3 ha (by decide) rfl, mk8_bv]
+  have hlist : ([0#u8.bv, 0#u8.bv, 0#u8.bv, 0#u8.bv, BitVec.ofNat 8 (x.val / 256 ^ (4 - 1 - 0)),
+      BitVec.ofNat 8 (x.val / 256 ^ (4 - 1 - 1)), BitVec.ofNat 8 (x.val / 256 ^ (4 - 1 - 2)),
+      BitVec.ofNat 8 (x.val / 256 ^ (4 - 1 - 3))] : Bytes) = [0#8, 0#8, 0#8, 0#8] ++ writeBE 4 x.val := by
+    simp [writeBE_4]
+  rw [hlist, readBE_append, readBE_writeBE]
+  have hzero : readBE [0#8, 0#8, 0#8, 0#8] = 0 := by decide
+  have hlt : x.val < 256 ^ 4 := by have := x.hBounds; norm_num at this ⊢; exact this
+  rw [hzero, Nat.zero_mul, Nat.zero_add, Nat.mod_eq_of_lt hlt]
+
+@[step]
+theorem u64_low_u8_spec (x : U64) : checksum.u64_low_u8 x ⦃ r => r.val = x.val % 256 ⦄ := by
+  unfold checksum.u64_low_u8
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 8 x.bv] at ha
+  step as ⟨b7, hb7⟩
+  rw [hb7, array_getElem_of_toBEBytes a 8 x.val 7 ha (by decide) rfl]
+  change (BitVec.ofNat 8 (x.val / 256 ^ (8 - 1 - 7))).toNat = x.val % 256
+  simp
+
+@[step]
+theorem u64_low_u32_spec (x : U64) : checksum.u64_low_u32 x ⦃ r => r.val = x.val % 2 ^ 32 ⦄ := by
+  unfold checksum.u64_low_u32
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 8 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 8 x.val
+  step as ⟨b4, hb4⟩
+  step as ⟨b5, hb5⟩
+  step as ⟨b6, hb6⟩
+  step as ⟨b7, hb7⟩
+  rw [from_be_bytes_u32_val]
+  simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+    hb4, hb5, hb6, hb7, hget 4 ha (by decide) rfl, hget 5 ha (by decide) rfl,
+    hget 6 ha (by decide) rfl, hget 7 ha (by decide) rfl, mk8_bv]
+  have hlist : ([BitVec.ofNat 8 (x.val / 256 ^ (8 - 1 - 4)), BitVec.ofNat 8 (x.val / 256 ^ (8 - 1 - 5)),
+      BitVec.ofNat 8 (x.val / 256 ^ (8 - 1 - 6)), BitVec.ofNat 8 (x.val / 256 ^ (8 - 1 - 7))] : Bytes) =
+      writeBE 4 x.val := by simp [writeBE_4]
+  rw [hlist, readBE_writeBE]; norm_num
+
+@[step]
+theorem u128_low_u8_spec (x : U128) : checksum.u128_low_u8 x ⦃ r => r.val = x.val % 256 ⦄ := by
+  unfold checksum.u128_low_u8
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 16 x.bv] at ha
+  step as ⟨b15, hb15⟩
+  rw [hb15, array_getElem_of_toBEBytes a 16 x.val 15 ha (by decide) rfl]
+  change (BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 15))).toNat = x.val % 256
+  simp
+
+@[step]
+theorem u128_low_u16_spec (x : U128) : checksum.u128_low_u16 x ⦃ r => r.val = x.val % 2 ^ 16 ⦄ := by
+  unfold checksum.u128_low_u16
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 16 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 16 x.val
+  step as ⟨b14, hb14⟩
+  step as ⟨b15, hb15⟩
+  rw [from_be_bytes_u16_val]
+  simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+    hb14, hb15, hget 14 ha (by decide) rfl, hget 15 ha (by decide) rfl, mk8_bv]
+  have hlist : ([BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 14)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 15))] : Bytes) = writeBE 2 x.val := by
+    simp [writeBE_2]
+  rw [hlist, readBE_writeBE]; norm_num
+
+@[step]
+theorem u128_low_u32_spec (x : U128) : checksum.u128_low_u32 x ⦃ r => r.val = x.val % 2 ^ 32 ⦄ := by
+  unfold checksum.u128_low_u32
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 16 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 16 x.val
+  step as ⟨b12, hb12⟩
+  step as ⟨b13, hb13⟩
+  step as ⟨b14, hb14⟩
+  step as ⟨b15, hb15⟩
+  rw [from_be_bytes_u32_val]
+  simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+    hb12, hb13, hb14, hb15, hget 12 ha (by decide) rfl, hget 13 ha (by decide) rfl,
+    hget 14 ha (by decide) rfl, hget 15 ha (by decide) rfl, mk8_bv]
+  have hlist : ([BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 12)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 13)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 14)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 15))] : Bytes) = writeBE 4 x.val := by
+    simp [writeBE_4]
+  rw [hlist, readBE_writeBE]; norm_num
+
+@[step]
+theorem u128_low_u64_spec (x : U128) : checksum.u128_low_u64 x ⦃ r => r.val = x.val % 2 ^ 64 ⦄ := by
+  unfold checksum.u128_low_u64
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 16 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 16 x.val
+  step as ⟨b8, hb8⟩
+  step as ⟨b9, hb9⟩
+  step as ⟨b10, hb10⟩
+  step as ⟨b11, hb11⟩
+  step as ⟨b12, hb12⟩
+  step as ⟨b13, hb13⟩
+  step as ⟨b14, hb14⟩
+  step as ⟨b15, hb15⟩
+  rw [from_be_bytes_u64_val]
+  simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+    hb8, hb9, hb10, hb11, hb12, hb13, hb14, hb15,
+    hget 8 ha (by decide) rfl, hget 9 ha (by decide) rfl,
+    hget 10 ha (by decide) rfl, hget 11 ha (by decide) rfl,
+    hget 12 ha (by decide) rfl, hget 13 ha (by decide) rfl,
+    hget 14 ha (by decide) rfl, hget 15 ha (by decide) rfl, mk8_bv]
+  have hlist : ([BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 8)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 9)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 10)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 11)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 12)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 13)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 14)),
+      BitVec.ofNat 8 (x.val / 256 ^ (16 - 1 - 15))] : Bytes) = writeBE 8 x.val := by
+    simp [writeBE_8]
+  rw [hlist, readBE_writeBE]; norm_num
+
+@[step]
+theorem encode_u16_big_endian_spec (x : U16) :
+    checksum.encode_u16_big_endian x ⦃ r => r.val = (writeBE 2 x.val).map mk8 ⦄ := by
+  unfold checksum.encode_u16_big_endian
+  simp only [WP.spec_ok, core.num.U16.to_be_bytes, Array.from_val]
+  rw [toBEBytes_eq_writeBE 2 x.bv]; rfl
+
+@[step]
+theorem encode_u32_big_endian_spec (x : U32) :
+    checksum.encode_u32_big_endian x ⦃ r => r.val = (writeBE 4 x.val).map mk8 ⦄ := by
+  unfold checksum.encode_u32_big_endian
+  simp only [WP.spec_ok, core.num.U32.to_be_bytes, Array.from_val]
+  rw [toBEBytes_eq_writeBE 4 x.bv]; rfl
+
+@[step]
+theorem encode_u48_big_endian_spec (x : U64) :
+    checksum.encode_u48_big_endian x ⦃ r => r.val = (writeBE 6 x.val).map mk8 ⦄ := by
+  unfold checksum.encode_u48_big_endian
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 8 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 8 x.val
+  step as ⟨b2, hb2⟩
+  step as ⟨b3, hb3⟩
+  step as ⟨b4, hb4⟩
+  step as ⟨b5, hb5⟩
+  step as ⟨b6, hb6⟩
+  step as ⟨b7, hb7⟩
+  simp only [Array.make, Array.from_val, hb2, hb3, hb4, hb5, hb6, hb7,
+    hget 2 ha (by decide) rfl, hget 3 ha (by decide) rfl, hget 4 ha (by decide) rfl,
+    hget 5 ha (by decide) rfl, hget 6 ha (by decide) rfl, hget 7 ha (by decide) rfl,
+    writeBE_6, List.map_cons, List.map_nil]
+  simp
+
+@[step]
+theorem encode_u64_big_endian_spec (x : U64) :
+    checksum.encode_u64_big_endian x ⦃ r => r.val = (writeBE 8 x.val).map mk8 ⦄ := by
+  unfold checksum.encode_u64_big_endian
+  simp only [WP.spec_ok, core.num.U64.to_be_bytes, Array.from_val]
+  rw [toBEBytes_eq_writeBE 8 x.bv]; rfl
+
+theorem encode_u64_big_endian_safety (x : U64) :
+    checksum.encode_u64_big_endian x ⦃ r => absBytesA r = Safety.bigEndian 8 x.val ⦄ := by
+  apply WP.spec_mono (encode_u64_big_endian_spec x)
+  intro r hr
+  simp [absBytesA, Safety.bigEndian, hr, List.map_map, Function.comp_def]
+
+@[step]
+theorem encode_u80_big_endian_spec (x : U128) :
+    checksum.encode_u80_big_endian x ⦃ r => r.val = (writeBE 10 x.val).map mk8 ⦄ := by
+  unfold checksum.encode_u80_big_endian
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 16 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 16 x.val
+  step as ⟨b6, hb6⟩
+  step as ⟨b7, hb7⟩
+  step as ⟨b8, hb8⟩
+  step as ⟨b9, hb9⟩
+  step as ⟨b10, hb10⟩
+  step as ⟨b11, hb11⟩
+  step as ⟨b12, hb12⟩
+  step as ⟨b13, hb13⟩
+  step as ⟨b14, hb14⟩
+  step as ⟨b15, hb15⟩
+  simp only [Array.make, Array.from_val, hb6, hb7, hb8, hb9, hb10, hb11, hb12, hb13, hb14, hb15,
+    hget 6 ha (by decide) rfl, hget 7 ha (by decide) rfl, hget 8 ha (by decide) rfl,
+    hget 9 ha (by decide) rfl, hget 10 ha (by decide) rfl, hget 11 ha (by decide) rfl,
+    hget 12 ha (by decide) rfl, hget 13 ha (by decide) rfl, hget 14 ha (by decide) rfl,
+    hget 15 ha (by decide) rfl, writeBE_10, List.map_cons, List.map_nil]
+  simp
+
+theorem list_eta8 {α : Type} (l : List α) (h : l.length = 8) :
+    l = [l[0]'(by rw [h]; decide), l[1]'(by rw [h]; decide), l[2]'(by rw [h]; decide),
+         l[3]'(by rw [h]; decide), l[4]'(by rw [h]; decide), l[5]'(by rw [h]; decide),
+         l[6]'(by rw [h]; decide), l[7]'(by rw [h]; decide)] := by
+  rcases l with _ | ⟨a0, l⟩; · simp at h
+  rcases l with _ | ⟨a1, l⟩; · simp at h
+  rcases l with _ | ⟨a2, l⟩; · simp at h
+  rcases l with _ | ⟨a3, l⟩; · simp at h
+  rcases l with _ | ⟨a4, l⟩; · simp at h
+  rcases l with _ | ⟨a5, l⟩; · simp at h
+  rcases l with _ | ⟨a6, l⟩; · simp at h
+  rcases l with _ | ⟨a7, l⟩; · simp at h
+  rcases l with _ | ⟨_, _⟩
+  · rfl
+  · simp at h
 
 theorem read_big_endian_field_loop_spec (width : Usize) (tail : Slice U8) :
     ∀ (k : Nat) (acc : U128) (idx : Usize), width.val - idx.val = k → idx.val ≤ width.val →
@@ -306,12 +605,12 @@ theorem read_big_endian_field_loop_spec (width : Usize) (tail : Slice U8) :
       have hsucc := usize_succ idx width.val (by scalar_tac) (by scalar_tac)
       have ih := read_big_endian_field_loop_spec width tail k
         (core.num.U128.wrapping_add (core.num.U128.wrapping_mul acc 256#u128)
-          (UScalar.cast UScalarTy.U128 tail.val[idx.val]))
+          (core.convert.num.FromU128U8.from tail.val[idx.val]))
         (core.num.Usize.saturating_add idx 1#usize) (by omega) (by omega) (by
           rw [hsucc, List.take_add_one, List.getElem?_eq_getElem (by simpa using hlt),
             Option.toList_some, readBE_append_single]
           simp only [core.num.U128.wrapping_add_bv_eq, core.num.U128.wrapping_mul_bv_eq, hacc,
-            UScalar.cast_bv_eq]
+            core.convert.num.FromU128U8.from_bv_eq]
           apply BitVec.eq_of_toNat_eq
           simp [oct, BitVec.toNat_mul, BitVec.toNat_add])
       simp only [checksum.read_big_endian_field_loop, checksum.read_big_endian_field_loop.body,

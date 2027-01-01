@@ -13,7 +13,6 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unnecessarySeqFocus false
 
 /-- Exact bijection between receive-side `E2eError` variants and `E2E.Fault` (send-only errors map to `none`). -/
 def absFault? : profile1.E2eError → Option E2E.Fault
@@ -108,20 +107,61 @@ theorem incarnation_from_start_spec (start : stamp.StartMillis) (entropy : U32) 
       i.raw.val = start.raw.val * 2 ^ 32 + entropy.val ∧ IncarnationWF i ⦄ := by
   unfold stamp.Incarnation.impl.from_start
   unfold StartWF at hs
-  step as ⟨s128, hs128⟩
-  step as ⟨sh, hsh⟩
-  step as ⟨e128, he128⟩
-  simp only [bind_ok, lift, WP.spec_ok]
-  have hsval : s128.val = start.raw.val := by rw [hs128]; simp
-  have heval : e128.val = entropy.val := by rw [he128]; simp
-  have hshv : sh.val = start.raw.val * 2 ^ 32 := by
-    rw [hsh, hsval, Nat.shiftLeft_eq]
-    have : start.raw.val * 2 ^ 32 < 2 ^ 128 := by omega
-    exact Nat.mod_eq_of_lt (by simpa [U128.size, U128.numBits] using this)
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 8 start.raw.bv] at ha
+  have hsget := array_getElem_of_toBEBytes a 8 start.raw.val
+  step as ⟨s0, hs0⟩
+  step as ⟨s1, hs1⟩
+  step as ⟨s2, hs2⟩
+  step as ⟨s3, hs3⟩
+  step as ⟨s4, hs4⟩
+  step as ⟨s5, hs5⟩
+  step as ⟨s6, hs6⟩
+  step as ⟨s7, hs7⟩
+  step as ⟨a1, ha1⟩
+  rw [toBEBytes_eq_writeBE 4 entropy.bv] at ha1
+  have heget := array_getElem_of_toBEBytes a1 4 entropy.val
+  step as ⟨e0, he0⟩
+  step as ⟨e1, he1⟩
+  step as ⟨e2, he2⟩
+  step as ⟨e3, he3⟩
+  simp only [lift, bind_ok, WP.spec_ok]
+  have hv : (core.num.U128.from_be_bytes (Array.make 16#usize [
+      0#u8, 0#u8, 0#u8, 0#u8, s0, s1, s2, s3, s4, s5, s6, s7, e0, e1, e2, e3])).val =
+      start.raw.val * 2 ^ 32 + entropy.val := by
+    rw [from_be_bytes_u128_val]
+    simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+      hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7, he0, he1, he2, he3,
+      hsget 0 ha (by decide) rfl, hsget 1 ha (by decide) rfl,
+      hsget 2 ha (by decide) rfl, hsget 3 ha (by decide) rfl,
+      hsget 4 ha (by decide) rfl, hsget 5 ha (by decide) rfl,
+      hsget 6 ha (by decide) rfl, hsget 7 ha (by decide) rfl,
+      heget 0 ha1 (by decide) rfl, heget 1 ha1 (by decide) rfl,
+      heget 2 ha1 (by decide) rfl, heget 3 ha1 (by decide) rfl, mk8_bv]
+    have hlist : ([0#u8.bv, 0#u8.bv, 0#u8.bv, 0#u8.bv,
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 0)),
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 1)),
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 2)),
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 3)),
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 4)),
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 5)),
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 6)),
+        BitVec.ofNat 8 (start.raw.val / 256 ^ (8 - 1 - 7)),
+        BitVec.ofNat 8 (entropy.val / 256 ^ (4 - 1 - 0)),
+        BitVec.ofNat 8 (entropy.val / 256 ^ (4 - 1 - 1)),
+        BitVec.ofNat 8 (entropy.val / 256 ^ (4 - 1 - 2)),
+        BitVec.ofNat 8 (entropy.val / 256 ^ (4 - 1 - 3))] : Bytes) =
+        ([0#8, 0#8, 0#8, 0#8] ++ writeBE 8 start.raw.val) ++ writeBE 4 entropy.val := by
+      simp [writeBE_8, writeBE_4]
+    rw [hlist, readBE_append, readBE_append, readBE_writeBE, readBE_writeBE]
+    have hzero : readBE [0#8, 0#8, 0#8, 0#8] = 0 := by decide
+    have hs_lt : start.raw.val < 256 ^ 8 := by have := start.raw.hBounds; norm_num at this ⊢; exact this
+    have he_lt : entropy.val < 256 ^ 4 := by have := entropy.hBounds; norm_num at this ⊢; exact this
+    rw [hzero, Nat.zero_mul, Nat.zero_add, Nat.mod_eq_of_lt hs_lt, Nat.mod_eq_of_lt he_lt,
+      writeBE_length]
+    norm_num
   have hent : entropy.val < 2 ^ 32 := by
     have := entropy.hBounds; simp [UScalarTy.numBits] at this; exact this
-  have hv : (sh ||| e128).val = start.raw.val * 2 ^ 32 + entropy.val := by
-    rw [UScalar.val_or, hshv, heval, mul_pow_or_add _ _ 32 hent]
   exact ⟨hv, by unfold IncarnationWF; dsimp only; rw [hv]; omega⟩
 
 /-- `from_start` never fails, also outside `StartWF` (which the Rust type rules out). -/

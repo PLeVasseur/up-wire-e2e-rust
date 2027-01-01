@@ -23,7 +23,7 @@ set_option maxRecDepth 2048
 namespace UpWireE2eCore
 
 /-- [up_core::status::{up_core::status::UCode}::to_i32]:
-    Source: '/cargo/vendor/up-core/src/status.rs', lines 80:4-80:36
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 166:4-166:36
     Name pattern: [up_core::status::{up_core::status::UCode}::to_i32]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UCode}::to_i32"]
@@ -49,7 +49,7 @@ def up_core.status.UCode.impl.to_i32
   | up_core.status.UCode.Unauthenticated => ok 16#i32
 
 /-- [up_core::status::{up_core::status::UCode}::from_i32]:
-    Source: '/cargo/vendor/up-core/src/status.rs', lines 114:4-114:51
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 200:4-200:51
     Name pattern: [up_core::status::{up_core::status::UCode}::from_i32]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UCode}::from_i32"]
@@ -76,7 +76,7 @@ def up_core.status.UCode.impl.from_i32
   | _ => ok none
 
 /-- [up_core::status::{up_core::status::UCode}::is_ok]:
-    Source: '/cargo/vendor/up-core/src/status.rs', lines 146:4-146:36
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 232:4-232:36
     Name pattern: [up_core::status::{up_core::status::UCode}::is_ok]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UCode}::is_ok"]
@@ -101,8 +101,60 @@ def up_core.status.UCode.impl.is_ok
   | up_core.status.UCode.DataLoss => ok false
   | up_core.status.UCode.Unauthenticated => ok false
 
+/-- [up_core::status::{up_core::status::UStatusCode}::from_code]:
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 406:4-406:47
+    Name pattern: [up_core::status::{up_core::status::UStatusCode}::from_code]
+    Visibility: public -/
+@[rust_fun "up_core::status::{up_core::status::UStatusCode}::from_code"]
+def up_core.status.UStatusCode.impl.from_code
+  (code : up_core.status.UCode) : Result up_core.status.UStatusCode := do
+  let i ← up_core.status.UCode.impl.to_i32 code
+  ok { raw := i }
+
+/-- [up_core::status::{up_core::status::UStatusCode}::INVALID_ARGUMENT]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 370:4-370:36
+    Name pattern: [up_core::status::{up_core::status::UStatusCode}::INVALID_ARGUMENT]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const
+  "up_core::status::{up_core::status::UStatusCode}::INVALID_ARGUMENT"]
+def up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+  : Result up_core.status.UStatusCode :=
+  up_core.status.UStatusCode.impl.from_code
+    up_core.status.UCode.InvalidArgument
+
+/-- [up_core::status::{up_core::status::UStatusCode}::PERMISSION_DENIED]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 378:4-378:37
+    Name pattern: [up_core::status::{up_core::status::UStatusCode}::PERMISSION_DENIED]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const
+  "up_core::status::{up_core::status::UStatusCode}::PERMISSION_DENIED"]
+def up_core.status.UStatusCode.impl.PERMISSION_DENIED
+  : Result up_core.status.UStatusCode :=
+  up_core.status.UStatusCode.impl.from_code
+    up_core.status.UCode.PermissionDenied
+
+/-- [up_core::status::{up_core::status::UStatusCode}::OUT_OF_RANGE]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 386:4-386:32
+    Name pattern: [up_core::status::{up_core::status::UStatusCode}::OUT_OF_RANGE]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const
+  "up_core::status::{up_core::status::UStatusCode}::OUT_OF_RANGE"]
+def up_core.status.UStatusCode.impl.OUT_OF_RANGE
+  : Result up_core.status.UStatusCode :=
+  up_core.status.UStatusCode.impl.from_code up_core.status.UCode.OutOfRange
+
+/-- [up_core::status::{up_core::status::UStatusCode}::DATA_LOSS]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 394:4-394:29
+    Name pattern: [up_core::status::{up_core::status::UStatusCode}::DATA_LOSS]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const
+  "up_core::status::{up_core::status::UStatusCode}::DATA_LOSS"]
+def up_core.status.UStatusCode.impl.DATA_LOSS
+  : Result up_core.status.UStatusCode :=
+  up_core.status.UStatusCode.impl.from_code up_core.status.UCode.DataLoss
+
 /-- [up_core::status::{up_core::status::UStatusCode}::raw_code]:
-    Source: '/cargo/vendor/up-core/src/status.rs', lines 227:4-227:38
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 412:4-412:38
     Name pattern: [up_core::status::{up_core::status::UStatusCode}::raw_code]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UStatusCode}::raw_code"]
@@ -111,7 +163,7 @@ def up_core.status.UStatusCode.impl.raw_code
   ok self.raw
 
 /-- [up_core::status::{up_core::status::RefusalCode}::from_code]:
-    Source: '/cargo/vendor/up-core/src/status.rs', lines 333:4-333:55
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 760:4-760:55
     Name pattern: [up_core::status::{up_core::status::RefusalCode}::from_code]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::RefusalCode}::from_code"]
@@ -125,7 +177,7 @@ def up_core.status.RefusalCode.impl.from_code
   else ok (some { refused_code := code })
 
 /-- [up_core::status::{up_core::status::RefusalCode}::code]:
-    Source: '/cargo/vendor/up-core/src/status.rs', lines 343:4-343:36
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 770:4-770:36
     Name pattern: [up_core::status::{up_core::status::RefusalCode}::code]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::RefusalCode}::code"]
@@ -139,13 +191,19 @@ def up_core.status.RefusalCode.impl.code
 @[global_simps, irreducible]
 def checksum.CRC64_XZ_POLYNOMIAL : Std.U64 := 14514072000185962306#u64
 
+/-- [up_wire_e2e::checksum::SHA256_MAX_BYTES]
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 14:0-14:56
+    Visibility: public -/
+@[global_simps, irreducible]
+def checksum.SHA256_MAX_BYTES : Std.U64 := 2305843009213693951#u64
+
 /-- [up_wire_e2e::checksum::U64_ALL_ONES]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 14:0-14:59 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 20:0-20:59 -/
 @[global_simps, irreducible]
 def checksum.U64_ALL_ONES : Std.U64 := 18446744073709551615#u64
 
 /-- [up_wire_e2e::checksum::SHA256_INITIAL_WORDS]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 17:0-26:2 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 23:0-32:2 -/
 @[global_simps, irreducible]
 def checksum.SHA256_INITIAL_WORDS : Array Std.U32 8#usize :=
   Array.make 8#usize [
@@ -154,7 +212,7 @@ def checksum.SHA256_INITIAL_WORDS : Array Std.U32 8#usize :=
     ]
 
 /-- [up_wire_e2e::checksum::SHA256_ROUND_CONSTANTS]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 29:0-94:2 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 35:0-100:2 -/
 @[global_simps, irreducible]
 def checksum.SHA256_ROUND_CONSTANTS : Array Std.U32 64#usize :=
   Array.make 64#usize [
@@ -176,93 +234,133 @@ def checksum.SHA256_ROUND_CONSTANTS : Array Std.U32 64#usize :=
     2756734187#u32, 3204031479#u32, 3329325298#u32
     ]
 
+/-- [up_wire_e2e::checksum::usize_to_u64]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 105:0-107:1 -/
+def checksum.usize_to_u64 (value : Std.Usize) : Result Std.U64 := do
+  ok (UScalar.cast .U64 value)
+
+/-- [up_wire_e2e::checksum::u8_to_u64]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 112:0-114:1 -/
+def checksum.u8_to_u64 (value : Std.U8) : Result Std.U64 := do
+  ok (core.num.U64.from_be_bytes
+    (Array.make 8#usize [ 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, value ]))
+
+/-- [up_wire_e2e::checksum::u32_to_u64]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 119:0-122:1 -/
+def checksum.u32_to_u64 (value : Std.U32) : Result Std.U64 := do
+  let a ← lift (core.num.U32.to_be_bytes value)
+  let b0 ← Array.index_usize a 0#usize
+  let b1 ← Array.index_usize a 1#usize
+  let b2 ← Array.index_usize a 2#usize
+  let b3 ← Array.index_usize a 3#usize
+  ok (core.num.U64.from_be_bytes
+    (Array.make 8#usize [ 0#u8, 0#u8, 0#u8, 0#u8, b0, b1, b2, b3 ]))
+
+/-- [up_wire_e2e::checksum::u64_low_u8]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 127:0-130:1 -/
+def checksum.u64_low_u8 (value : Std.U64) : Result Std.U8 := do
+  let a ← lift (core.num.U64.to_be_bytes value)
+  Array.index_usize a 7#usize
+
+/-- [up_wire_e2e::checksum::u64_low_u32]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 135:0-138:1 -/
+def checksum.u64_low_u32 (value : Std.U64) : Result Std.U32 := do
+  let a ← lift (core.num.U64.to_be_bytes value)
+  let b4 ← Array.index_usize a 4#usize
+  let b5 ← Array.index_usize a 5#usize
+  let b6 ← Array.index_usize a 6#usize
+  let b7 ← Array.index_usize a 7#usize
+  ok (core.num.U32.from_be_bytes (Array.make 4#usize [ b4, b5, b6, b7 ]))
+
+/-- [up_wire_e2e::checksum::u128_low_u8]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 143:0-146:1 -/
+def checksum.u128_low_u8 (value : Std.U128) : Result Std.U8 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  Array.index_usize a 15#usize
+
+/-- [up_wire_e2e::checksum::u128_low_u16]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 151:0-154:1 -/
+def checksum.u128_low_u16 (value : Std.U128) : Result Std.U16 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  let b14 ← Array.index_usize a 14#usize
+  let b15 ← Array.index_usize a 15#usize
+  ok (core.num.U16.from_be_bytes (Array.make 2#usize [ b14, b15 ]))
+
+/-- [up_wire_e2e::checksum::u128_low_u32]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 159:0-162:1 -/
+def checksum.u128_low_u32 (value : Std.U128) : Result Std.U32 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  let b12 ← Array.index_usize a 12#usize
+  let b13 ← Array.index_usize a 13#usize
+  let b14 ← Array.index_usize a 14#usize
+  let b15 ← Array.index_usize a 15#usize
+  ok (core.num.U32.from_be_bytes (Array.make 4#usize [ b12, b13, b14, b15 ]))
+
+/-- [up_wire_e2e::checksum::u128_low_u64]:
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 167:0-170:1 -/
+def checksum.u128_low_u64 (value : Std.U128) : Result Std.U64 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  let b8 ← Array.index_usize a 8#usize
+  let b9 ← Array.index_usize a 9#usize
+  let b10 ← Array.index_usize a 10#usize
+  let b11 ← Array.index_usize a 11#usize
+  let b12 ← Array.index_usize a 12#usize
+  let b13 ← Array.index_usize a 13#usize
+  let b14 ← Array.index_usize a 14#usize
+  let b15 ← Array.index_usize a 15#usize
+  ok (core.num.U64.from_be_bytes
+    (Array.make 8#usize [ b8, b9, b10, b11, b12, b13, b14, b15 ]))
+
 /-- [up_wire_e2e::checksum::encode_u16_big_endian]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 99:0-101:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 175:0-177:1 -/
 def checksum.encode_u16_big_endian
   (value : Std.U16) : Result (Array Std.U8 2#usize) := do
-  let i ← value >>> 8#i32
-  let i1 ← lift (UScalar.cast .U8 i)
-  let i2 ← lift (UScalar.cast .U8 value)
-  ok (Array.make 2#usize [ i1, i2 ])
+  ok (core.num.U16.to_be_bytes value)
 
 /-- [up_wire_e2e::checksum::encode_u32_big_endian]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 106:0-113:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 182:0-184:1 -/
 def checksum.encode_u32_big_endian
   (value : Std.U32) : Result (Array Std.U8 4#usize) := do
-  let i ← value >>> 24#i32
-  let i1 ← lift (UScalar.cast .U8 i)
-  let i2 ← value >>> 16#i32
-  let i3 ← lift (UScalar.cast .U8 i2)
-  let i4 ← value >>> 8#i32
-  let i5 ← lift (UScalar.cast .U8 i4)
-  let i6 ← lift (UScalar.cast .U8 value)
-  ok (Array.make 4#usize [ i1, i3, i5, i6 ])
+  ok (core.num.U32.to_be_bytes value)
 
 /-- [up_wire_e2e::checksum::encode_u48_big_endian]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 118:0-127:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 189:0-192:1 -/
 def checksum.encode_u48_big_endian
   (value : Std.U64) : Result (Array Std.U8 6#usize) := do
-  let i ← value >>> 40#i32
-  let i1 ← lift (UScalar.cast .U8 i)
-  let i2 ← value >>> 32#i32
-  let i3 ← lift (UScalar.cast .U8 i2)
-  let i4 ← value >>> 24#i32
-  let i5 ← lift (UScalar.cast .U8 i4)
-  let i6 ← value >>> 16#i32
-  let i7 ← lift (UScalar.cast .U8 i6)
-  let i8 ← value >>> 8#i32
-  let i9 ← lift (UScalar.cast .U8 i8)
-  let i10 ← lift (UScalar.cast .U8 value)
-  ok (Array.make 6#usize [ i1, i3, i5, i7, i9, i10 ])
+  let a ← lift (core.num.U64.to_be_bytes value)
+  let b2 ← Array.index_usize a 2#usize
+  let b3 ← Array.index_usize a 3#usize
+  let b4 ← Array.index_usize a 4#usize
+  let b5 ← Array.index_usize a 5#usize
+  let b6 ← Array.index_usize a 6#usize
+  let b7 ← Array.index_usize a 7#usize
+  ok (Array.make 6#usize [ b2, b3, b4, b5, b6, b7 ])
 
 /-- [up_wire_e2e::checksum::encode_u64_big_endian]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 132:0-143:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 197:0-199:1 -/
 def checksum.encode_u64_big_endian
   (value : Std.U64) : Result (Array Std.U8 8#usize) := do
-  let i ← value >>> 56#i32
-  let i1 ← lift (UScalar.cast .U8 i)
-  let i2 ← value >>> 48#i32
-  let i3 ← lift (UScalar.cast .U8 i2)
-  let i4 ← value >>> 40#i32
-  let i5 ← lift (UScalar.cast .U8 i4)
-  let i6 ← value >>> 32#i32
-  let i7 ← lift (UScalar.cast .U8 i6)
-  let i8 ← value >>> 24#i32
-  let i9 ← lift (UScalar.cast .U8 i8)
-  let i10 ← value >>> 16#i32
-  let i11 ← lift (UScalar.cast .U8 i10)
-  let i12 ← value >>> 8#i32
-  let i13 ← lift (UScalar.cast .U8 i12)
-  let i14 ← lift (UScalar.cast .U8 value)
-  ok (Array.make 8#usize [ i1, i3, i5, i7, i9, i11, i13, i14 ])
+  ok (core.num.U64.to_be_bytes value)
 
 /-- [up_wire_e2e::checksum::encode_u80_big_endian]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 148:0-161:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 204:0-207:1 -/
 def checksum.encode_u80_big_endian
   (value : Std.U128) : Result (Array Std.U8 10#usize) := do
-  let i ← value >>> 72#i32
-  let i1 ← lift (UScalar.cast .U8 i)
-  let i2 ← value >>> 64#i32
-  let i3 ← lift (UScalar.cast .U8 i2)
-  let i4 ← value >>> 56#i32
-  let i5 ← lift (UScalar.cast .U8 i4)
-  let i6 ← value >>> 48#i32
-  let i7 ← lift (UScalar.cast .U8 i6)
-  let i8 ← value >>> 40#i32
-  let i9 ← lift (UScalar.cast .U8 i8)
-  let i10 ← value >>> 32#i32
-  let i11 ← lift (UScalar.cast .U8 i10)
-  let i12 ← value >>> 24#i32
-  let i13 ← lift (UScalar.cast .U8 i12)
-  let i14 ← value >>> 16#i32
-  let i15 ← lift (UScalar.cast .U8 i14)
-  let i16 ← value >>> 8#i32
-  let i17 ← lift (UScalar.cast .U8 i16)
-  let i18 ← lift (UScalar.cast .U8 value)
-  ok (Array.make 10#usize [ i1, i3, i5, i7, i9, i11, i13, i15, i17, i18 ])
+  let a ← lift (core.num.U128.to_be_bytes value)
+  let b6 ← Array.index_usize a 6#usize
+  let b7 ← Array.index_usize a 7#usize
+  let b8 ← Array.index_usize a 8#usize
+  let b9 ← Array.index_usize a 9#usize
+  let b10 ← Array.index_usize a 10#usize
+  let b11 ← Array.index_usize a 11#usize
+  let b12 ← Array.index_usize a 12#usize
+  let b13 ← Array.index_usize a 13#usize
+  let b14 ← Array.index_usize a 14#usize
+  let b15 ← Array.index_usize a 15#usize
+  ok (Array.make 10#usize [ b6, b7, b8, b9, b10, b11, b12, b13, b14, b15 ])
 
 /-- [up_wire_e2e::checksum::read_big_endian_field]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 175:4-185:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 221:4-231:1 -/
 @[rust_loop_body]
 def checksum.read_big_endian_field_loop.body
   (width : Std.Usize) (tail : Slice Std.U8) (acc : Std.U128) (idx : Std.Usize)
@@ -278,14 +376,14 @@ def checksum.read_big_endian_field_loop.body
     | none => ok (done acc)
     | some octet =>
       let i ← lift (core.num.U128.wrapping_mul acc 256#u128)
-      let i1 ← lift (UScalar.cast .U128 octet)
+      let i1 ← lift (core.convert.num.FromU128U8.from octet)
       let acc1 ← lift (core.num.U128.wrapping_add i i1)
       let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
       ok (cont (acc1, idx1))
   else ok (done acc)
 
 /-- [up_wire_e2e::checksum::read_big_endian_field]: loop 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 175:4-185:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 221:4-231:1 -/
 @[rust_loop]
 def checksum.read_big_endian_field_loop
   (width : Std.Usize) (tail : Slice Std.U8) (acc : Std.U128) (idx : Std.Usize)
@@ -298,7 +396,7 @@ def checksum.read_big_endian_field_loop
     (acc, idx)
 
 /-- [up_wire_e2e::checksum::read_big_endian_field]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 168:0-185:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 214:0-231:1 -/
 def checksum.read_big_endian_field
   (frame : Slice Std.U8) (offset : Std.Usize) (width : Std.Usize) :
   Result Std.U128
@@ -312,14 +410,14 @@ def checksum.read_big_endian_field
     checksum.read_big_endian_field_loop width slice 0#u128 0#usize
 
 /-- [up_wire_e2e::checksum::{impl core::clone::Clone for up_wire_e2e::checksum::Crc64Xz}::clone]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 189:15-189:20
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 235:15-235:20
     Visibility: public -/
 def checksum.Crc64Xz.Insts.CoreCloneClone.clone
   (self : checksum.Crc64Xz) : Result checksum.Crc64Xz := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::checksum::{impl core::clone::Clone for up_wire_e2e::checksum::Crc64Xz}]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 189:15-189:20 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 235:15-235:20 -/
 @[reducible]
 def checksum.Crc64Xz.Insts.CoreCloneClone : core.clone.Clone checksum.Crc64Xz
   := {
@@ -327,7 +425,7 @@ def checksum.Crc64Xz.Insts.CoreCloneClone : core.clone.Clone checksum.Crc64Xz
 }
 
 /-- Trait implementation: [up_wire_e2e::checksum::{impl core::marker::Copy for up_wire_e2e::checksum::Crc64Xz}]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 189:9-189:13 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 235:9-235:13 -/
 @[reducible]
 def checksum.Crc64Xz.Insts.CoreMarkerCopy : core.marker.Copy checksum.Crc64Xz
   := {
@@ -335,13 +433,13 @@ def checksum.Crc64Xz.Insts.CoreMarkerCopy : core.marker.Copy checksum.Crc64Xz
 }
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::initial]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 198:4-202:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 244:4-248:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.initial : Result checksum.Crc64Xz := do
   ok { register := checksum.U64_ALL_ONES }
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::step_bit]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 207:4-209:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 253:4-255:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.step_bit (reg : Std.U64) : Result Std.U64 := do
   let i ← reg >>> 1#i32
@@ -352,7 +450,7 @@ def checksum.Crc64Xz.impl.step_bit (reg : Std.U64) : Result Std.U64 := do
   ok (i ^^^ i2)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 217:8-220:9
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 263:8-266:9
     Visibility: public -/
 @[rust_loop_body]
 def checksum.Crc64Xz.impl.feed_byte_loop.body
@@ -367,7 +465,7 @@ def checksum.Crc64Xz.impl.feed_byte_loop.body
   else ok (done state)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]: loop 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 217:8-220:9
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 263:8-266:9
     Visibility: public -/
 @[rust_loop]
 def checksum.Crc64Xz.impl.feed_byte_loop
@@ -378,16 +476,16 @@ def checksum.Crc64Xz.impl.feed_byte_loop
     (state, bits)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 214:4-222:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 260:4-268:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.feed_byte
   (reg : Std.U64) (octet : Std.U8) : Result Std.U64 := do
-  let i ← lift (UScalar.cast .U64 octet)
+  let i ← checksum.u8_to_u64 octet
   let state ← lift (reg ^^^ i)
   checksum.Crc64Xz.impl.feed_byte_loop state 8#u64
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 229:8-232:9
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 275:8-278:9
     Visibility: public -/
 @[rust_loop_body]
 def checksum.Crc64Xz.impl.update_loop.body
@@ -405,7 +503,7 @@ def checksum.Crc64Xz.impl.update_loop.body
     ok (cont (idx1, reg1))
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]: loop 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 229:8-232:9
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 275:8-278:9
     Visibility: public -/
 @[rust_loop]
 def checksum.Crc64Xz.impl.update_loop
@@ -418,7 +516,7 @@ def checksum.Crc64Xz.impl.update_loop
     (idx, reg)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 226:4-234:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 272:4-280:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.update
   (self : checksum.Crc64Xz) (bytes : Slice Std.U8) :
@@ -428,14 +526,14 @@ def checksum.Crc64Xz.impl.update
   ok { register := reg }
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::finalize]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 239:4-241:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 285:4-287:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.finalize
   (self : checksum.Crc64Xz) : Result Std.U64 := do
   ok (self.register ^^^ checksum.U64_ALL_ONES)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::compute]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 257:4-259:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 303:4-305:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.compute (bytes : Slice Std.U8) : Result Std.U64 := do
   let cx ← checksum.Crc64Xz.impl.initial
@@ -443,7 +541,7 @@ def checksum.Crc64Xz.impl.compute (bytes : Slice Std.U8) : Result Std.U64 := do
   checksum.Crc64Xz.impl.finalize cx1
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::compute_pair]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 264:4-266:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 310:4-312:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.compute_pair
   (head : Slice Std.U8) (tail : Slice Std.U8) : Result Std.U64 := do
@@ -453,7 +551,7 @@ def checksum.Crc64Xz.impl.compute_pair
   checksum.Crc64Xz.impl.finalize cx2
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::single_octet_fault]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 277:8-290:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 323:8-336:5
     Visibility: public -/
 @[rust_loop_body]
 def checksum.Crc64Xz.impl.single_octet_fault_loop.body
@@ -485,7 +583,7 @@ def checksum.Crc64Xz.impl.single_octet_fault_loop.body
         ok (cont (idx1, changed))
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::single_octet_fault]: loop 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 277:8-290:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 323:8-336:5
     Visibility: public -/
 @[rust_loop]
 def checksum.Crc64Xz.impl.single_octet_fault_loop
@@ -499,7 +597,7 @@ def checksum.Crc64Xz.impl.single_octet_fault_loop
     (idx, changed)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::single_octet_fault]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 271:4-290:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 317:4-336:5
     Visibility: public -/
 def checksum.Crc64Xz.impl.single_octet_fault
   (before : Slice Std.U8) (after : Slice Std.U8) : Result Bool := do
@@ -510,14 +608,14 @@ def checksum.Crc64Xz.impl.single_octet_fault
   else checksum.Crc64Xz.impl.single_octet_fault_loop 0#usize before after false
 
 /-- [up_wire_e2e::checksum::{impl core::clone::Clone for up_wire_e2e::checksum::Crc64Block<'a>}::clone]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 298:15-298:20
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 344:15-344:20
     Visibility: public -/
 def checksum.Crc64Block.Insts.CoreCloneClone.clone
   (self : checksum.Crc64Block) : Result checksum.Crc64Block := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::checksum::{impl core::clone::Clone for up_wire_e2e::checksum::Crc64Block<'a>}]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 298:15-298:20 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 344:15-344:20 -/
 @[reducible]
 def checksum.Crc64Block.Insts.CoreCloneClone : core.clone.Clone
   checksum.Crc64Block := {
@@ -525,7 +623,7 @@ def checksum.Crc64Block.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::checksum::{impl core::marker::Copy for up_wire_e2e::checksum::Crc64Block<'a>}]
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 298:9-298:13 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 344:9-344:13 -/
 @[reducible]
 def checksum.Crc64Block.Insts.CoreMarkerCopy : core.marker.Copy
   checksum.Crc64Block := {
@@ -533,7 +631,7 @@ def checksum.Crc64Block.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Block<'a>}::seal]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 326:4-332:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 372:4-378:5
     Visibility: public -/
 def checksum.Crc64Block.impl.seal
   (header : Slice Std.U8) (payload : Slice Std.U8) :
@@ -543,7 +641,7 @@ def checksum.Crc64Block.impl.seal
   ok { header, tag := i, payload }
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Block<'a>}::verify]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 336:4-338:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 382:4-384:5
     Visibility: public -/
 def checksum.Crc64Block.impl.verify
   (self : checksum.Crc64Block) : Result Bool := do
@@ -551,7 +649,7 @@ def checksum.Crc64Block.impl.verify
   ok (i = self.tag)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Block<'a>}::covered]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 342:4-344:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 388:4-390:5
     Visibility: public -/
 def checksum.Crc64Block.impl.covered
   (self : checksum.Crc64Block) :
@@ -560,7 +658,7 @@ def checksum.Crc64Block.impl.covered
   ok (self.header, self.payload)
 
 /-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Block<'a>}::serialize]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 348:4-350:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 394:4-396:5
     Visibility: public -/
 def checksum.Crc64Block.impl.serialize
   (self : checksum.Crc64Block) :
@@ -570,7 +668,7 @@ def checksum.Crc64Block.impl.serialize
   ok (self.header, a, self.payload)
 
 /-- [up_wire_e2e::checksum::sha256_round_constant]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 374:0-379:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 420:0-425:1 -/
 def checksum.sha256_round_constant (idx : Std.Usize) : Result Std.U32 := do
   let s ← lift (Array.to_slice checksum.SHA256_ROUND_CONSTANTS)
   let o ←
@@ -580,7 +678,7 @@ def checksum.sha256_round_constant (idx : Std.Usize) : Result Std.U32 := do
   | some word => ok word
 
 /-- [up_wire_e2e::checksum::sha256_small_sigma0]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 381:0-383:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 427:0-429:1 -/
 def checksum.sha256_small_sigma0 (word : Std.U32) : Result Std.U32 := do
   let i ← lift (core.num.U32.rotate_right word 7#u32)
   let i1 ← lift (core.num.U32.rotate_right word 18#u32)
@@ -589,7 +687,7 @@ def checksum.sha256_small_sigma0 (word : Std.U32) : Result Std.U32 := do
   ok (i2 ^^^ i3)
 
 /-- [up_wire_e2e::checksum::sha256_small_sigma1]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 385:0-387:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 431:0-433:1 -/
 def checksum.sha256_small_sigma1 (word : Std.U32) : Result Std.U32 := do
   let i ← lift (core.num.U32.rotate_right word 17#u32)
   let i1 ← lift (core.num.U32.rotate_right word 19#u32)
@@ -598,7 +696,7 @@ def checksum.sha256_small_sigma1 (word : Std.U32) : Result Std.U32 := do
   ok (i2 ^^^ i3)
 
 /-- [up_wire_e2e::checksum::sha256_big_sigma0]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 389:0-391:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 435:0-437:1 -/
 def checksum.sha256_big_sigma0 (word : Std.U32) : Result Std.U32 := do
   let i ← lift (core.num.U32.rotate_right word 2#u32)
   let i1 ← lift (core.num.U32.rotate_right word 13#u32)
@@ -607,7 +705,7 @@ def checksum.sha256_big_sigma0 (word : Std.U32) : Result Std.U32 := do
   ok (i2 ^^^ i3)
 
 /-- [up_wire_e2e::checksum::sha256_big_sigma1]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 393:0-395:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 439:0-441:1 -/
 def checksum.sha256_big_sigma1 (word : Std.U32) : Result Std.U32 := do
   let i ← lift (core.num.U32.rotate_right word 6#u32)
   let i1 ← lift (core.num.U32.rotate_right word 11#u32)
@@ -616,7 +714,7 @@ def checksum.sha256_big_sigma1 (word : Std.U32) : Result Std.U32 := do
   ok (i2 ^^^ i3)
 
 /-- [up_wire_e2e::checksum::sha256_choose]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 397:0-399:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 443:0-445:1 -/
 def checksum.sha256_choose
   (e_word : Std.U32) (f_word : Std.U32) (g_word : Std.U32) :
   Result Std.U32
@@ -627,7 +725,7 @@ def checksum.sha256_choose
   ok (i ^^^ i2)
 
 /-- [up_wire_e2e::checksum::sha256_majority]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 401:0-403:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 447:0-449:1 -/
 def checksum.sha256_majority
   (a_word : Std.U32) (b_word : Std.U32) (c_word : Std.U32) :
   Result Std.U32
@@ -639,14 +737,14 @@ def checksum.sha256_majority
   ok (i2 ^^^ i3)
 
 /-- [up_wire_e2e::checksum::sha256_word_at]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 405:0-407:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 451:0-453:1 -/
 def checksum.sha256_word_at
   (block : Slice Std.U8) (offset : Std.Usize) : Result Std.U32 := do
   let i ← checksum.read_big_endian_field block offset 4#usize
-  ok (UScalar.cast .U32 i)
+  checksum.u128_low_u32 i
 
 /-- [up_wire_e2e::checksum::sha256_compress]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 438:4-459:5 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 484:4-505:5 -/
 @[rust_loop_body]
 def checksum.sha256_compress_loop.body
   (w0 : Std.U32) (w1 : Std.U32) (w2 : Std.U32) (w3 : Std.U32) (w4 : Std.U32)
@@ -687,7 +785,7 @@ def checksum.sha256_compress_loop.body
   else ok (done (a, b, c, d, e, f, g, h))
 
 /-- [up_wire_e2e::checksum::sha256_compress]: loop 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 438:4-459:5 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 484:4-505:5 -/
 @[rust_loop]
 def checksum.sha256_compress_loop
   (w0 : Std.U32) (w1 : Std.U32) (w2 : Std.U32) (w3 : Std.U32) (w4 : Std.U32)
@@ -708,7 +806,7 @@ def checksum.sha256_compress_loop
       b, c, d, e, f, g, h, round)
 
 /-- [up_wire_e2e::checksum::sha256_compress]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 410:0-470:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 456:0-516:1 -/
 def checksum.sha256_compress
   (state : Array Std.U32 8#usize) (block : Slice Std.U8) :
   Result (Array Std.U32 8#usize)
@@ -751,7 +849,7 @@ def checksum.sha256_compress
   ok (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
 
 /-- [up_wire_e2e::checksum::sha256_compress_at]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 472:0-477:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 518:0-523:1 -/
 def checksum.sha256_compress_at
   (state : Array Std.U32 8#usize) (bytes : Slice Std.U8) (offset : Std.Usize) :
   Result (Array Std.U32 8#usize)
@@ -764,7 +862,7 @@ def checksum.sha256_compress_at
   | some block => checksum.sha256_compress state block
 
 /-- [up_wire_e2e::checksum::sha256_pad_byte]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 479:0-500:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 525:0-546:1 -/
 def checksum.sha256_pad_byte
   (tail : Slice Std.U8) (bit_len : Std.U64) (pos : Std.Usize) :
   Result Std.U8
@@ -803,7 +901,7 @@ def checksum.sha256_pad_byte
           | some octet => ok octet
 
 /-- [up_wire_e2e::checksum::sha256_pad_blocks]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 505:4-510:5 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 551:4-556:5 -/
 @[rust_loop_body]
 def checksum.sha256_pad_blocks_loop.body
   (tail : Slice Std.U8) (bit_len : Std.U64) (padded : Array Std.U8 128#usize)
@@ -831,7 +929,7 @@ def checksum.sha256_pad_blocks_loop.body
   else ok (done padded)
 
 /-- [up_wire_e2e::checksum::sha256_pad_blocks]: loop 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 505:4-510:5 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 551:4-556:5 -/
 @[rust_loop]
 def checksum.sha256_pad_blocks_loop
   (tail : Slice Std.U8) (bit_len : Std.U64) (padded : Array Std.U8 128#usize)
@@ -844,7 +942,7 @@ def checksum.sha256_pad_blocks_loop
     (padded, pos)
 
 /-- [up_wire_e2e::checksum::sha256_pad_blocks]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 502:0-512:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 548:0-558:1 -/
 def checksum.sha256_pad_blocks
   (tail : Slice Std.U8) (bit_len : Std.U64) :
   Result (Array Std.U8 128#usize)
@@ -853,7 +951,7 @@ def checksum.sha256_pad_blocks
   checksum.sha256_pad_blocks_loop tail bit_len padded 0#usize
 
 /-- [up_wire_e2e::checksum::sha256_finish]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 514:0-535:1 -/
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 560:0-581:1 -/
 def checksum.sha256_finish
   (state : Array Std.U32 8#usize) (tail : Slice Std.U8) (bit_len : Std.U64) :
   Result (Array Std.U8 32#usize)
@@ -924,7 +1022,7 @@ def checksum.sha256_finish
       ])
 
 /-- [up_wire_e2e::checksum::sha256]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 554:4-557:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 607:4-610:5
     Visibility: public -/
 @[rust_loop_body]
 def checksum.sha256_loop.body
@@ -942,7 +1040,7 @@ def checksum.sha256_loop.body
   else ok (done state)
 
 /-- [up_wire_e2e::checksum::sha256]: loop 0:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 554:4-557:5
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 607:4-610:5
     Visibility: public -/
 @[rust_loop]
 def checksum.sha256_loop
@@ -956,29 +1054,34 @@ def checksum.sha256_loop
     (state, block_idx)
 
 /-- [up_wire_e2e::checksum::sha256]:
-    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 549:0-563:1
+    Source: 'crates/up-wire-e2e/src/checksum.rs', lines 598:0-615:1
     Visibility: public -/
 def checksum.sha256
-  (bytes : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
+  (bytes : Slice Std.U8) : Result (Option (Array Std.U8 32#usize)) := do
   let total := Slice.len bytes
-  let full_blocks ← total >>> 6#i32
-  let state ←
-    checksum.sha256_loop bytes full_blocks checksum.SHA256_INITIAL_WORDS
-      0#usize
-  let i ← lift (UScalar.cast .U64 total)
-  let bit_len ← lift (core.num.U64.wrapping_mul i 8#u64)
-  let i1 ← full_blocks <<< 6#i32
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
-      Std.U8) bytes { start := i1 }
+  let i ← checksum.usize_to_u64 total
+  let o ← lift (U64.checked_mul i 8#u64)
   match o with
-  | none =>
-    let s ← lift (Array.to_slice (Std.Array.empty Std.U8))
-    checksum.sha256_finish state s bit_len
-  | some tail => checksum.sha256_finish state tail bit_len
+  | none => ok none
+  | some bits =>
+    let full_blocks ← total >>> 6#i32
+    let state ←
+      checksum.sha256_loop bytes full_blocks checksum.SHA256_INITIAL_WORDS
+        0#usize
+    let i1 ← full_blocks <<< 6#i32
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+        Std.U8) bytes { start := i1 }
+    match o1 with
+    | none =>
+      let s ← lift (Array.to_slice (Std.Array.empty Std.U8))
+      let a ← checksum.sha256_finish state s bits
+      ok (some a)
+    | some tail => let a ← checksum.sha256_finish state tail bits
+                   ok (some a)
 
 /-- [up_wire_e2e::data_id::DERIVATION_TAG]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 12:0-14:2
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 14:0-16:2
     Visibility: public -/
 @[global_simps, irreducible]
 def data_id.DERIVATION_TAG : Array Std.U8 16#usize :=
@@ -988,25 +1091,25 @@ def data_id.DERIVATION_TAG : Array Std.U8 16#usize :=
     ]
 
 /-- [up_wire_e2e::data_id::MAX_TUPLE_OCTETS]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 17:0-17:40
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 19:0-19:40
     Visibility: public -/
 @[global_simps, irreducible]
 def data_id.MAX_TUPLE_OCTETS : Std.Usize := 292#usize
 
 /-- [up_wire_e2e::data_id::MAX_AUTHORITY_OCTETS]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 20:0-20:40 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 22:0-22:40 -/
 @[global_simps, irreducible]
 def data_id.MAX_AUTHORITY_OCTETS : Std.Usize := 128#usize
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::TupleKind}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 26:15-26:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 25:15-25:20
     Visibility: public -/
 def data_id.TupleKind.Insts.CoreCloneClone.clone
   (self : data_id.TupleKind) : Result data_id.TupleKind := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::TupleKind}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 26:15-26:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 25:15-25:20 -/
 @[reducible]
 def data_id.TupleKind.Insts.CoreCloneClone : core.clone.Clone data_id.TupleKind
   := {
@@ -1014,7 +1117,7 @@ def data_id.TupleKind.Insts.CoreCloneClone : core.clone.Clone data_id.TupleKind
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::TupleKind}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 26:9-26:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 25:9-25:13 -/
 @[reducible]
 def data_id.TupleKind.Insts.CoreMarkerCopy : core.marker.Copy data_id.TupleKind
   := {
@@ -1022,7 +1125,7 @@ def data_id.TupleKind.Insts.CoreMarkerCopy : core.marker.Copy data_id.TupleKind
 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::TupleKind}::wire_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 42:4-49:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 41:4-48:5 -/
 def data_id.TupleKind.impl.wire_tag
   (self : data_id.TupleKind) : Result Std.U8 := do
   match self with
@@ -1032,7 +1135,7 @@ def data_id.TupleKind.impl.wire_tag
   | data_id.TupleKind.Notification => ok 4#u8
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::TupleKind}::from_wire_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 53:4-61:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 52:4-60:5 -/
 def data_id.TupleKind.impl.from_wire_tag
   (tag : Std.U8) : Result (Option data_id.TupleKind) := do
   match tag with
@@ -1043,14 +1146,14 @@ def data_id.TupleKind.impl.from_wire_tag
   | _ => ok none
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::CanonicalEndpoint<'a>}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 69:15-69:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 68:15-68:20
     Visibility: public -/
 def data_id.CanonicalEndpoint.Insts.CoreCloneClone.clone
   (self : data_id.CanonicalEndpoint) : Result data_id.CanonicalEndpoint := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::CanonicalEndpoint<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 69:15-69:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 68:15-68:20 -/
 @[reducible]
 def data_id.CanonicalEndpoint.Insts.CoreCloneClone : core.clone.Clone
   data_id.CanonicalEndpoint := {
@@ -1058,7 +1161,7 @@ def data_id.CanonicalEndpoint.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::CanonicalEndpoint<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 69:9-69:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 68:9-68:13 -/
 @[reducible]
 def data_id.CanonicalEndpoint.Insts.CoreMarkerCopy : core.marker.Copy
   data_id.CanonicalEndpoint := {
@@ -1089,14 +1192,14 @@ def data_id.EndpointError.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataIdError}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 105:15-105:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 107:15-107:20
     Visibility: public -/
 def data_id.DataIdError.Insts.CoreCloneClone.clone
   (self : data_id.DataIdError) : Result data_id.DataIdError := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataIdError}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 105:15-105:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 107:15-107:20 -/
 @[reducible]
 def data_id.DataIdError.Insts.CoreCloneClone : core.clone.Clone
   data_id.DataIdError := {
@@ -1104,7 +1207,7 @@ def data_id.DataIdError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::DataIdError}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 105:9-105:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 107:9-107:13 -/
 @[reducible]
 def data_id.DataIdError.Insts.CoreMarkerCopy : core.marker.Copy
   data_id.DataIdError := {
@@ -1112,14 +1215,14 @@ def data_id.DataIdError.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::EncodedEndpoint<'a>}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 132:15-132:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 135:15-135:20
     Visibility: public -/
 def data_id.EncodedEndpoint.Insts.CoreCloneClone.clone
   (self : data_id.EncodedEndpoint) : Result data_id.EncodedEndpoint := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::EncodedEndpoint<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 132:15-132:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 135:15-135:20 -/
 @[reducible]
 def data_id.EncodedEndpoint.Insts.CoreCloneClone : core.clone.Clone
   data_id.EncodedEndpoint := {
@@ -1127,7 +1230,7 @@ def data_id.EncodedEndpoint.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::EncodedEndpoint<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 132:9-132:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 135:9-135:13 -/
 @[reducible]
 def data_id.EncodedEndpoint.Insts.CoreMarkerCopy : core.marker.Copy
   data_id.EncodedEndpoint := {
@@ -1135,28 +1238,28 @@ def data_id.EncodedEndpoint.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::EncodedEndpoint<'a>}::authority_len]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 144:4-146:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 147:4-149:5
     Visibility: public -/
 def data_id.EncodedEndpoint.impl.authority_len
   (self : data_id.EncodedEndpoint) : Result Std.U8 := do
   ok self.authority_octet_len
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::EncodedEndpoint<'a>}::authority_bytes]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 151:4-153:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 154:4-156:5
     Visibility: public -/
 def data_id.EncodedEndpoint.impl.authority_bytes
   (self : data_id.EncodedEndpoint) : Result (Slice Std.U8) := do
   ok self.authority_slice
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::EncodedEndpoint<'a>}::field_octets]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 158:4-160:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 161:4-163:5
     Visibility: public -/
 def data_id.EncodedEndpoint.impl.field_octets
   (self : data_id.EncodedEndpoint) : Result (Array Std.U8 7#usize) := do
   ok self.encoded_fields
 
 /-- [up_wire_e2e::data_id::is_all_ascii]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 165:4-172:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 168:4-175:1 -/
 @[rust_loop_body]
 def data_id.is_all_ascii_loop.body
   (bytes : Slice Std.U8) (idx : Std.Usize) :
@@ -1175,7 +1278,7 @@ def data_id.is_all_ascii_loop.body
       ok (cont idx1)
 
 /-- [up_wire_e2e::data_id::is_all_ascii]: loop 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 165:4-172:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 168:4-175:1 -/
 @[rust_loop]
 def data_id.is_all_ascii_loop
   (idx : Std.Usize) (bytes : Slice Std.U8) : Result Bool := do
@@ -1184,13 +1287,304 @@ def data_id.is_all_ascii_loop
     idx
 
 /-- [up_wire_e2e::data_id::is_all_ascii]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 163:0-172:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 166:0-175:1 -/
 @[reducible]
 def data_id.is_all_ascii (bytes : Slice Std.U8) : Result Bool := do
   data_id.is_all_ascii_loop 0#usize bytes
 
+/-- [up_wire_e2e::data_id::is_lower_ascii]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 177:0-179:1 -/
+def data_id.is_lower_ascii (octet : Std.U8) : Result Bool := do
+  if 97#u8 <= octet
+  then ok (octet <= 122#u8)
+  else ok false
+
+/-- [up_wire_e2e::data_id::is_ascii_digit]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 181:0-183:1 -/
+def data_id.is_ascii_digit (octet : Std.U8) : Result Bool := do
+  if 48#u8 <= octet
+  then ok (octet <= 57#u8)
+  else ok false
+
+/-- [up_wire_e2e::data_id::is_lower_hex]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 185:0-187:1 -/
+def data_id.is_lower_hex (octet : Std.U8) : Result Bool := do
+  let b ← data_id.is_ascii_digit octet
+  if b
+  then ok true
+  else if 97#u8 <= octet
+       then ok (octet <= 102#u8)
+       else ok false
+
+/-- [up_wire_e2e::data_id::is_host_char]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 189:0-191:1 -/
+def data_id.is_host_char (octet : Std.U8) : Result Bool := do
+  let b ← data_id.is_lower_ascii octet
+  if b
+  then ok true
+  else
+    let b1 ← data_id.is_ascii_digit octet
+    if b1
+    then ok true
+    else
+      match octet with
+      | 45#uscalar => ok true
+      | 46#uscalar => ok true
+      | 95#uscalar => ok true
+      | 126#uscalar => ok true
+      | _ => ok false
+
+/-- [up_wire_e2e::data_id::is_ipv_future_tail_char]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 193:0-199:1 -/
+def data_id.is_ipv_future_tail_char (octet : Std.U8) : Result Bool := do
+  let b ← data_id.is_host_char octet
+  if b
+  then ok true
+  else
+    match octet with
+    | 33#uscalar => ok true
+    | 36#uscalar => ok true
+    | 38#uscalar => ok true
+    | 39#uscalar => ok true
+    | 40#uscalar => ok true
+    | 41#uscalar => ok true
+    | 42#uscalar => ok true
+    | 43#uscalar => ok true
+    | 44#uscalar => ok true
+    | 59#uscalar => ok true
+    | 61#uscalar => ok true
+    | 58#uscalar => ok true
+    | _ => ok false
+
+/-- [up_wire_e2e::data_id::is_canonical_ipv6]: loop body 0:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 209:4-224:1 -/
+@[rust_loop_body]
+def data_id.is_canonical_ipv6_loop.body
+  (inside : Slice Std.U8) (idx : Std.Usize) (group_pos : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Bool)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) inside
+      idx
+  match o with
+  | none => ok (done true)
+  | some octet =>
+    if group_pos = 4#usize
+    then
+      if octet != 58#u8
+      then ok (done false)
+      else
+        let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+        ok (cont (idx1, 0#usize))
+    else
+      let b ← data_id.is_lower_hex octet
+      if b
+      then
+        let group_pos1 ←
+          lift (core.num.Usize.saturating_add group_pos 1#usize)
+        let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+        ok (cont (idx1, group_pos1))
+      else ok (done false)
+
+/-- [up_wire_e2e::data_id::is_canonical_ipv6]: loop 0:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 209:4-224:1 -/
+@[rust_loop]
+def data_id.is_canonical_ipv6_loop
+  (idx : Std.Usize) (inside : Slice Std.U8) (group_pos : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (idx1, group_pos1) => data_id.is_canonical_ipv6_loop.body inside idx1
+      group_pos1)
+    (idx, group_pos)
+
+/-- [up_wire_e2e::data_id::is_canonical_ipv6]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 203:0-224:1 -/
+def data_id.is_canonical_ipv6 (inside : Slice Std.U8) : Result Bool := do
+  let i := Slice.len inside
+  if i != 39#usize
+  then ok false
+  else data_id.is_canonical_ipv6_loop 0#usize inside 0#usize
+
+/-- [up_wire_e2e::data_id::slice_byte]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 226:0-231:1 -/
+def data_id.slice_byte
+  (bytes : Slice Std.U8) (idx : Std.Usize) : Result (Option Std.U8) := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) bytes
+      idx
+  match o with
+  | none => ok none
+  | some _ => ok o
+
+/-- [up_wire_e2e::data_id::step_ipv_future_phase]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 236:0-263:1 -/
+def data_id.step_ipv_future_phase
+  (phase : Std.U8) (octet : Std.U8) : Result Std.U8 := do
+  match phase with
+  | 0#uscalar =>
+    let b ← data_id.is_lower_hex octet
+    if b
+    then ok 1#u8
+    else ok 4#u8
+  | 1#uscalar =>
+    if octet = 46#u8
+    then ok 2#u8
+    else let b ← data_id.is_lower_hex octet
+         if b
+         then ok 1#u8
+         else ok 4#u8
+  | 2#uscalar =>
+    let b ← data_id.is_ipv_future_tail_char octet
+    if b
+    then ok 3#u8
+    else ok 4#u8
+  | 3#uscalar =>
+    let b ← data_id.is_ipv_future_tail_char octet
+    if b
+    then ok 3#u8
+    else ok 4#u8
+  | _ => ok 4#u8
+
+/-- [up_wire_e2e::data_id::is_canonical_ipv_future]: loop body 0:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 274:4-277:5 -/
+@[rust_loop_body]
+def data_id.is_canonical_ipv_future_loop.body
+  (inside : Slice Std.U8) (idx : Std.Usize) (phase : Std.U8) :
+  Result (ControlFlow (Std.Usize × Std.U8) Std.U8)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) inside
+      idx
+  match o with
+  | none => ok (done phase)
+  | some octet =>
+    let phase1 ← data_id.step_ipv_future_phase phase octet
+    let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+    ok (cont (idx1, phase1))
+
+/-- [up_wire_e2e::data_id::is_canonical_ipv_future]: loop 0:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 274:4-277:5 -/
+@[rust_loop]
+def data_id.is_canonical_ipv_future_loop
+  (idx : Std.Usize) (inside : Slice Std.U8) (phase : Std.U8) :
+  Result Std.U8
+  := do
+  loop
+    (fun (idx1, phase1) => data_id.is_canonical_ipv_future_loop.body inside
+      idx1 phase1)
+    (idx, phase)
+
+/-- [up_wire_e2e::data_id::is_canonical_ipv_future]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 267:0-279:1 -/
+def data_id.is_canonical_ipv_future (inside : Slice Std.U8) : Result Bool := do
+  let o ← data_id.slice_byte inside 0#usize
+  match o with
+  | none => ok false
+  | some i =>
+    match i with
+    | 118#uscalar =>
+      let phase ← data_id.is_canonical_ipv_future_loop 1#usize inside 0#u8
+      ok (phase = 3#u8)
+    | _ => ok false
+
+/-- [up_wire_e2e::data_id::is_canonical_authority]: loop body 0:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+@[rust_loop_body]
+def data_id.is_canonical_authority_loop0.body
+  (bytes : Slice Std.U8) (idx : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) bytes
+      idx
+  match o with
+  | none => ok (done true)
+  | some octet =>
+    let b ← data_id.is_host_char octet
+    if b
+    then
+      let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+      ok (cont idx1)
+    else ok (done false)
+
+/-- [up_wire_e2e::data_id::is_canonical_authority]: loop 0:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+@[rust_loop]
+def data_id.is_canonical_authority_loop0
+  (idx : Std.Usize) (bytes : Slice Std.U8) : Result Bool := do
+  loop
+    (fun idx1 => data_id.is_canonical_authority_loop0.body bytes idx1)
+    idx
+
+/-- [up_wire_e2e::data_id::is_canonical_authority]: loop body 1:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+@[rust_loop_body]
+def data_id.is_canonical_authority_loop1.body
+  (bytes : Slice Std.U8) (idx : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) bytes
+      idx
+  match o with
+  | none => ok (done true)
+  | some octet =>
+    let b ← data_id.is_host_char octet
+    if b
+    then
+      let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+      ok (cont idx1)
+    else ok (done false)
+
+/-- [up_wire_e2e::data_id::is_canonical_authority]: loop 1:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+@[rust_loop]
+def data_id.is_canonical_authority_loop1
+  (idx : Std.Usize) (bytes : Slice Std.U8) : Result Bool := do
+  loop
+    (fun idx1 => data_id.is_canonical_authority_loop1.body bytes idx1)
+    idx
+
+/-- [up_wire_e2e::data_id::is_canonical_authority]:
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 285:0-308:1 -/
+def data_id.is_canonical_authority (bytes : Slice Std.U8) : Result Bool := do
+  let i := Slice.len bytes
+  if i >= 2#usize
+  then
+    let i1 := Slice.len bytes
+    let last ← lift (core.num.Usize.saturating_sub i1 1#usize)
+    let o ← data_id.slice_byte bytes 0#usize
+    let o1 ← data_id.slice_byte bytes last
+    let bracketed ←
+      match o with
+      | none => ok false
+      | some i2 =>
+        match o1 with
+        | none => ok false
+        | some i3 =>
+          match i2 with
+          | 91#uscalar => match i3 with
+                          | 93#uscalar => ok true
+                          | _ => ok false
+          | _ => ok false
+    if bracketed
+    then
+      let o2 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice
+          Std.U8) bytes { start := 1#usize, «end» := last }
+      match o2 with
+      | none => ok false
+      | some slice =>
+        let b ← data_id.is_canonical_ipv6 slice
+        if b
+        then ok true
+        else data_id.is_canonical_ipv_future slice
+    else data_id.is_canonical_authority_loop0 0#usize bytes
+  else data_id.is_canonical_authority_loop1 0#usize bytes
+
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::CanonicalEndpoint<'a>}::encode_bytes]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 180:4-207:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 317:4-347:5
     Visibility: public -/
 def data_id.CanonicalEndpoint.impl.encode_bytes
   (self : data_id.CanonicalEndpoint) :
@@ -1203,94 +1597,101 @@ def data_id.CanonicalEndpoint.impl.encode_bytes
     let b ← data_id.is_all_ascii self.authority
     if b
     then
-      if self.type_id = 65535#u16
-      then ok (core.result.Result.Err data_id.EndpointError.ReservedType)
-      else
-        if self.instance_id = 0#u16
-        then ok (core.result.Result.Err data_id.EndpointError.ReservedInstance)
+      let b1 ← data_id.is_canonical_authority self.authority
+      if b1
+      then
+        if self.type_id = 65535#u16
+        then ok (core.result.Result.Err data_id.EndpointError.ReservedType)
         else
-          if self.instance_id = 65535#u16
+          if self.instance_id = 0#u16
           then
             ok (core.result.Result.Err data_id.EndpointError.ReservedInstance)
           else
-            if self.major_version = 255#u8
+            if self.instance_id = 65535#u16
             then
               ok (core.result.Result.Err
-                data_id.EndpointError.ReservedMajorVersion)
+                data_id.EndpointError.ReservedInstance)
             else
-              if self.resource_id = 65535#u16
+              if self.major_version = 255#u8
               then
                 ok (core.result.Result.Err
-                  data_id.EndpointError.ReservedResource)
+                  data_id.EndpointError.ReservedMajorVersion)
               else
-                let a ← checksum.encode_u16_big_endian self.type_id
-                let t0 ← Array.index_usize a 0#usize
-                let t1 ← Array.index_usize a 1#usize
-                let a1 ← checksum.encode_u16_big_endian self.instance_id
-                let i0 ← Array.index_usize a1 0#usize
-                let i1 ← Array.index_usize a1 1#usize
-                let a2 ← checksum.encode_u16_big_endian self.resource_id
-                let r0 ← Array.index_usize a2 0#usize
-                let r1 ← Array.index_usize a2 1#usize
-                let i2 := Slice.len self.authority
-                let i3 ← lift (UScalar.cast .U8 i2)
-                ok (core.result.Result.Ok
-                  {
-                    authority_octet_len := i3,
-                    authority_slice := self.authority,
-                    encoded_fields :=
-                      (Array.make 7#usize [
-                        t0, t1, i0, i1, self.major_version, r0, r1
-                        ])
-                  })
+                if self.resource_id = 65535#u16
+                then
+                  ok (core.result.Result.Err
+                    data_id.EndpointError.ReservedResource)
+                else
+                  let a ← checksum.encode_u16_big_endian self.type_id
+                  let t0 ← Array.index_usize a 0#usize
+                  let t1 ← Array.index_usize a 1#usize
+                  let a1 ← checksum.encode_u16_big_endian self.instance_id
+                  let i0 ← Array.index_usize a1 0#usize
+                  let i1 ← Array.index_usize a1 1#usize
+                  let a2 ← checksum.encode_u16_big_endian self.resource_id
+                  let r0 ← Array.index_usize a2 0#usize
+                  let r1 ← Array.index_usize a2 1#usize
+                  let i2 := Slice.len self.authority
+                  let i3 ← checksum.usize_to_u64 i2
+                  let i4 ← checksum.u64_low_u8 i3
+                  ok (core.result.Result.Ok
+                    {
+                      authority_octet_len := i4,
+                      authority_slice := self.authority,
+                      encoded_fields :=
+                        (Array.make 7#usize [
+                          t0, t1, i0, i1, self.major_version, r0, r1
+                          ])
+                    })
+      else ok (core.result.Result.Err data_id.EndpointError.InvalidAuthority)
     else ok (core.result.Result.Err data_id.EndpointError.AuthorityNotAscii)
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataId}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 212:15-212:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 352:15-352:20
     Visibility: public -/
 def data_id.DataId.Insts.CoreCloneClone.clone
   (self : data_id.DataId) : Result data_id.DataId := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataId}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 212:15-212:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 352:15-352:20 -/
 @[reducible]
 def data_id.DataId.Insts.CoreCloneClone : core.clone.Clone data_id.DataId := {
   clone := data_id.DataId.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::DataId}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 212:9-212:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 352:9-352:13 -/
 @[reducible]
 def data_id.DataId.Insts.CoreMarkerCopy : core.marker.Copy data_id.DataId := {
   cloneInst := data_id.DataId.Insts.CoreCloneClone
 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::new]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 221:4-223:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 361:4-363:5
     Visibility: public -/
 def data_id.DataId.impl.new (raw : Std.U32) : Result data_id.DataId := do
   ok { raw }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::from_digest]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 226:4-230:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 366:4-370:5
     Visibility: public -/
 def data_id.DataId.impl.from_digest
   (digest : Array Std.U8 32#usize) : Result data_id.DataId := do
   let s ← lift (Array.to_slice digest)
   let i ← checksum.read_big_endian_field s 0#usize 4#usize
-  let i1 ← lift (UScalar.cast .U32 i)
+  let i1 ← checksum.u128_low_u32 i
   ok { raw := i1 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::to_big_endian]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 235:4-237:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 375:4-377:5
     Visibility: public -/
 def data_id.DataId.impl.to_big_endian
   (self : data_id.DataId) : Result (Array Std.U8 4#usize) := do
   checksum.encode_u32_big_endian self.raw
 
 /-- [up_wire_e2e::data_id::write_slice]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 406:4-411:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 546:4-551:5 -/
 @[rust_loop_body]
 def data_id.write_slice_loop.body
   (offset : Std.Usize) (src : Slice Std.U8) (idx : Std.Usize)
@@ -1314,7 +1715,7 @@ def data_id.write_slice_loop.body
     ok (cont (idx1, dest1))
 
 /-- [up_wire_e2e::data_id::write_slice]: loop 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 406:4-411:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 546:4-551:5 -/
 @[rust_loop]
 def data_id.write_slice_loop
   (idx : Std.Usize) (dest : Slice Std.U8) (offset : Std.Usize)
@@ -1326,7 +1727,7 @@ def data_id.write_slice_loop
     (idx, dest)
 
 /-- [up_wire_e2e::data_id::write_slice]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 404:0-412:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 544:0-552:1 -/
 @[reducible]
 def data_id.write_slice
   (dest : Slice Std.U8) (offset : Std.Usize) (src : Slice Std.U8) :
@@ -1335,7 +1736,7 @@ def data_id.write_slice
   data_id.write_slice_loop 0#usize dest offset src
 
 /-- [up_wire_e2e::data_id::write_encoded_endpoint]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 415:0-422:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 555:0-562:1 -/
 def data_id.write_encoded_endpoint
   (dest : Slice Std.U8) (offset : Std.Usize)
   (endpoint : data_id.EncodedEndpoint) :
@@ -1354,7 +1755,7 @@ def data_id.write_encoded_endpoint
   ok (i1, dest3)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::write_tuple]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 677:4-693:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 817:4-833:5 -/
 def data_id.DataIdTuple.impl.write_tuple
   (self : data_id.DataIdTuple) (buffer : Array Std.U8 292#usize) :
   Result (Std.Usize × (Array Std.U8 292#usize))
@@ -1397,7 +1798,7 @@ def data_id.DataIdTuple.impl.write_tuple
     ok (i1, buffer6)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::materialize]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 664:4-673:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 804:4-813:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.materialize
   (self : data_id.DataIdTuple) : Result data_id.DataIdTupleBytes := do
@@ -1406,7 +1807,7 @@ def data_id.DataIdTuple.impl.materialize
   ok { octets := a1, active_len := i }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTupleBytes}::as_bytes]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 379:4-384:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 519:4-524:5
     Visibility: public -/
 def data_id.DataIdTupleBytes.impl.as_bytes
   (self : data_id.DataIdTupleBytes) : Result (Slice Std.U8) := do
@@ -1419,17 +1820,19 @@ def data_id.DataIdTupleBytes.impl.as_bytes
   | some bytes => ok bytes
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::derive_id]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 696:4-699:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 836:4-843:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.derive_id
   (self : data_id.DataIdTuple) : Result data_id.DataId := do
   let tuple ← data_id.DataIdTuple.impl.materialize self
   let s ← data_id.DataIdTupleBytes.impl.as_bytes tuple
-  let a ← checksum.sha256 s
-  data_id.DataId.impl.from_digest a
+  let o ← checksum.sha256 s
+  match o with
+  | none => data_id.DataId.impl.new 0#u32
+  | some digest => data_id.DataId.impl.from_digest digest
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::is_method_resource]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 516:4-518:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 656:4-658:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.is_method_resource
   (resource : Std.U16) : Result Bool := do
@@ -1438,7 +1841,7 @@ def data_id.DataIdTuple.impl.is_method_resource
   else ok false
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::is_topic_resource]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 510:4-512:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 650:4-652:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.is_topic_resource
   (resource : Std.U16) : Result Bool := do
@@ -1447,7 +1850,7 @@ def data_id.DataIdTuple.impl.is_topic_resource
   else ok false
 
 /-- [up_wire_e2e::data_id::check_topic_route]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 425:0-433:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 565:0-573:1 -/
 def data_id.check_topic_route
   (resources : data_id.RouteResources) :
   Result (core.result.Result Unit data_id.DataIdError)
@@ -1462,7 +1865,7 @@ def data_id.check_topic_route
   else ok (core.result.Result.Err data_id.DataIdError.SourceResource)
 
 /-- [up_wire_e2e::data_id::check_kind_resources]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 439:0-478:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 579:0-618:1 -/
 def data_id.check_kind_resources
   (kind : data_id.TupleKind) (resources : data_id.RouteResources) :
   Result (core.result.Result Unit data_id.DataIdError)
@@ -1512,7 +1915,7 @@ def data_id.check_kind_resources
       | core.result.Result.Err _ => ok r
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::build_inner]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 551:4-586:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 691:4-726:5 -/
 def data_id.DataIdTuple.impl.build_inner
   (kind : data_id.TupleKind) (source : data_id.CanonicalEndpoint)
   (route_resource : Std.U16) (sink : Option data_id.CanonicalEndpoint) :
@@ -1561,7 +1964,7 @@ def data_id.DataIdTuple.impl.build_inner
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_publish]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 594:4-599:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 734:4-739:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_publish
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -1571,7 +1974,7 @@ def data_id.DataIdTuple.impl.for_publish
     route_resource none
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_publish]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 262:4-270:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 402:4-410:5
     Visibility: public -/
 def data_id.DataId.impl.derive_publish
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -1585,7 +1988,7 @@ def data_id.DataId.impl.derive_publish
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_request]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 608:4-614:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 748:4-754:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_request
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -1596,7 +1999,7 @@ def data_id.DataIdTuple.impl.for_request
     route_resource (some sink)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_request]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 277:4-286:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 417:4-426:5
     Visibility: public -/
 def data_id.DataId.impl.derive_request
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -1611,7 +2014,7 @@ def data_id.DataId.impl.derive_request
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_response]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 622:4-627:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 762:4-767:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_response
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -1621,7 +2024,7 @@ def data_id.DataIdTuple.impl.for_response
     route_resource none
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_response]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 293:4-301:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 433:4-441:5
     Visibility: public -/
 def data_id.DataId.impl.derive_response
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -1635,7 +2038,7 @@ def data_id.DataId.impl.derive_response
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_notification]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 636:4-642:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 776:4-782:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_notification
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -1646,7 +2049,7 @@ def data_id.DataIdTuple.impl.for_notification
     route_resource (some sink)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_notification]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 308:4-317:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 448:4-457:5
     Visibility: public -/
 def data_id.DataId.impl.derive_notification
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -1662,7 +2065,7 @@ def data_id.DataId.impl.derive_notification
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::from_wire_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 650:4-660:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 790:4-800:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.from_wire_tag
   (kind_tag : Std.U8) (source : data_id.CanonicalEndpoint)
@@ -1676,7 +2079,7 @@ def data_id.DataIdTuple.impl.from_wire_tag
     data_id.DataIdTuple.impl.build_inner kind source route_resource sink
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_from_wire_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 324:4-334:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 464:4-474:5
     Visibility: public -/
 def data_id.DataId.impl.derive_from_wire_tag
   (kind_tag : Std.U8) (source : data_id.CanonicalEndpoint)
@@ -1692,14 +2095,14 @@ def data_id.DataId.impl.derive_from_wire_tag
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::RouteResources}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 340:15-340:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 480:15-480:20
     Visibility: public -/
 def data_id.RouteResources.Insts.CoreCloneClone.clone
   (self : data_id.RouteResources) : Result data_id.RouteResources := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::RouteResources}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 340:15-340:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 480:15-480:20 -/
 @[reducible]
 def data_id.RouteResources.Insts.CoreCloneClone : core.clone.Clone
   data_id.RouteResources := {
@@ -1707,7 +2110,7 @@ def data_id.RouteResources.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::RouteResources}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 340:9-340:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 480:9-480:13 -/
 @[reducible]
 def data_id.RouteResources.Insts.CoreMarkerCopy : core.marker.Copy
   data_id.RouteResources := {
@@ -1715,14 +2118,14 @@ def data_id.RouteResources.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataIdTuple<'a>}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 394:15-394:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 534:15-534:20
     Visibility: public -/
 def data_id.DataIdTuple.Insts.CoreCloneClone.clone
   (self : data_id.DataIdTuple) : Result data_id.DataIdTuple := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataIdTuple<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 394:15-394:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 534:15-534:20 -/
 @[reducible]
 def data_id.DataIdTuple.Insts.CoreCloneClone : core.clone.Clone
   data_id.DataIdTuple := {
@@ -1730,7 +2133,7 @@ def data_id.DataIdTuple.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::DataIdTuple<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 394:9-394:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 534:9-534:13 -/
 @[reducible]
 def data_id.DataIdTuple.Insts.CoreMarkerCopy : core.marker.Copy
   data_id.DataIdTuple := {
@@ -1738,35 +2141,35 @@ def data_id.DataIdTuple.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::kind_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 484:4-486:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 624:4-626:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.kind_tag
   (self : data_id.DataIdTuple) : Result Std.U8 := do
   ok self.kind_wire_tag
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::sender]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 490:4-492:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 630:4-632:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.sender
   (self : data_id.DataIdTuple) : Result data_id.EncodedEndpoint := do
   ok self.source_endpoint
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::route_octets]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 497:4-499:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 637:4-639:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.route_octets
   (self : data_id.DataIdTuple) : Result (Array Std.U8 2#usize) := do
   ok self.route_wire_octets
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::sink]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 504:4-506:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 644:4-646:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.sink
   (self : data_id.DataIdTuple) : Result (Option data_id.EncodedEndpoint) := do
   ok self.sink_endpoint
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::check_wire_resources]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 541:4-549:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 681:4-689:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.check_wire_resources
   (kind_tag : Std.U8) (resources : data_id.RouteResources) :
@@ -1777,83 +2180,87 @@ def data_id.DataIdTuple.impl.check_wire_resources
   | none => ok (core.result.Result.Err data_id.DataIdError.UnknownKind)
   | some kind => data_id.check_kind_resources kind resources
 
-/-- [up_wire_e2e::profile1::MAX_EXTENT]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 19:0-19:37 -/
-@[global_simps, irreducible]
-def profile1.MAX_EXTENT : Std.U128 := 4294967295#u128
-
-/-- [up_wire_e2e::profile1::STAMP_END]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 22:0-22:28 -/
-@[global_simps, irreducible] def profile1.STAMP_END : Std.Usize := 24#usize
-
-/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::FrameKind}::clone]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 26:15-26:20
+/-- [up_wire_e2e::envelope::{impl core::clone::Clone for up_wire_e2e::envelope::EnvelopeMode}::clone]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 13:15-13:20
     Visibility: public -/
-def profile1.FrameKind.Insts.CoreCloneClone.clone
-  (self : profile1.FrameKind) : Result profile1.FrameKind := do
+def envelope.EnvelopeMode.Insts.CoreCloneClone.clone
+  (self : envelope.EnvelopeMode) : Result envelope.EnvelopeMode := do
   ok self
 
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::FrameKind}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 26:15-26:20 -/
+/-- Trait implementation: [up_wire_e2e::envelope::{impl core::clone::Clone for up_wire_e2e::envelope::EnvelopeMode}]
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 13:15-13:20 -/
 @[reducible]
-def profile1.FrameKind.Insts.CoreCloneClone : core.clone.Clone
-  profile1.FrameKind := {
-  clone := profile1.FrameKind.Insts.CoreCloneClone.clone
+def envelope.EnvelopeMode.Insts.CoreCloneClone : core.clone.Clone
+  envelope.EnvelopeMode := {
+  clone := envelope.EnvelopeMode.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::FrameKind}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 26:9-26:13 -/
+/-- Trait implementation: [up_wire_e2e::envelope::{impl core::marker::Copy for up_wire_e2e::envelope::EnvelopeMode}]
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 13:9-13:13 -/
 @[reducible]
-def profile1.FrameKind.Insts.CoreMarkerCopy : core.marker.Copy
-  profile1.FrameKind := {
-  cloneInst := profile1.FrameKind.Insts.CoreCloneClone
+def envelope.EnvelopeMode.Insts.CoreMarkerCopy : core.marker.Copy
+  envelope.EnvelopeMode := {
+  cloneInst := envelope.EnvelopeMode.Insts.CoreCloneClone
 }
 
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::header_size]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 41:4-46:5
+/-- [up_wire_e2e::envelope::{impl core::clone::Clone for up_wire_e2e::envelope::E2eEnvelope<'d>}::clone]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 75:15-75:20
     Visibility: public -/
-def profile1.FrameKind.impl.header_size
-  (self : profile1.FrameKind) : Result Std.Usize := do
-  match self with
-  | profile1.FrameKind.Topic => ok 32#usize
-  | profile1.FrameKind.Request => ok 48#usize
-  | profile1.FrameKind.Response => ok 48#usize
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::crc_offset]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 51:4-56:5
-    Visibility: public -/
-def profile1.FrameKind.impl.crc_offset
-  (self : profile1.FrameKind) : Result Std.Usize := do
-  match self with
-  | profile1.FrameKind.Topic => ok 24#usize
-  | profile1.FrameKind.Request => ok 40#usize
-  | profile1.FrameKind.Response => ok 40#usize
-
-/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::OriginKind}::clone]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 62:15-62:20
-    Visibility: public -/
-def profile1.OriginKind.Insts.CoreCloneClone.clone
-  (self : profile1.OriginKind) : Result profile1.OriginKind := do
+def envelope.E2eEnvelope.Insts.CoreCloneClone.clone
+  (self : envelope.E2eEnvelope) : Result envelope.E2eEnvelope := do
   ok self
 
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::OriginKind}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 62:15-62:20 -/
+/-- Trait implementation: [up_wire_e2e::envelope::{impl core::clone::Clone for up_wire_e2e::envelope::E2eEnvelope<'d>}]
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 75:15-75:20 -/
 @[reducible]
-def profile1.OriginKind.Insts.CoreCloneClone : core.clone.Clone
-  profile1.OriginKind := {
-  clone := profile1.OriginKind.Insts.CoreCloneClone.clone
+def envelope.E2eEnvelope.Insts.CoreCloneClone : core.clone.Clone
+  envelope.E2eEnvelope := {
+  clone := envelope.E2eEnvelope.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::OriginKind}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 62:9-62:13 -/
+/-- Trait implementation: [up_wire_e2e::envelope::{impl core::marker::Copy for up_wire_e2e::envelope::E2eEnvelope<'d>}]
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 75:9-75:13 -/
 @[reducible]
-def profile1.OriginKind.Insts.CoreMarkerCopy : core.marker.Copy
-  profile1.OriginKind := {
-  cloneInst := profile1.OriginKind.Insts.CoreCloneClone
+def envelope.E2eEnvelope.Insts.CoreMarkerCopy : core.marker.Copy
+  envelope.E2eEnvelope := {
+  cloneInst := envelope.E2eEnvelope.Insts.CoreCloneClone
 }
+
+/-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::origin]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 85:4-99:5
+    Visibility: public -/
+def envelope.E2eEnvelope.impl.origin
+  (kind : profile1.OriginKind) (sender_id : data_id.DataId)
+  (declared : Slice data_id.DataId) (stamp : stamp.SequenceStamp) :
+  Result envelope.E2eEnvelope
+  := do
+  ok { mode := (envelope.EnvelopeMode.Origin kind sender_id stamp), declared }
+
+/-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::reply]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 103:4-108:5
+    Visibility: public -/
+def envelope.E2eEnvelope.impl.reply
+  (reply : response.ReplyDescriptor) (declared : Slice data_id.DataId) :
+  Result envelope.E2eEnvelope
+  := do
+  ok { mode := (envelope.EnvelopeMode.Reply reply), declared }
+
+/-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::mode]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 112:4-114:5
+    Visibility: public -/
+def envelope.E2eEnvelope.impl.mode
+  (self : envelope.E2eEnvelope) : Result envelope.EnvelopeMode := do
+  ok self.mode
+
+/-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::declared]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 118:4-120:5
+    Visibility: public -/
+def envelope.E2eEnvelope.impl.declared
+  (self : envelope.E2eEnvelope) : Result (Slice data_id.DataId) := do
+  ok self.declared
 
 /-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::OriginKind}::frame_kind]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 74:4-79:5
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 76:4-81:5
     Visibility: public -/
 def profile1.OriginKind.impl.frame_kind
   (self : profile1.OriginKind) : Result profile1.FrameKind := do
@@ -1861,197 +2268,84 @@ def profile1.OriginKind.impl.frame_kind
   | profile1.OriginKind.Topic => ok profile1.FrameKind.Topic
   | profile1.OriginKind.Request => ok profile1.FrameKind.Request
 
-/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eError}::clone]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 84:15-84:20
+/-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::frame_kind]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 124:4-129:5
     Visibility: public -/
-def profile1.E2eError.Insts.CoreCloneClone.clone
-  (self : profile1.E2eError) : Result profile1.E2eError := do
-  ok self
+def envelope.E2eEnvelope.impl.frame_kind
+  (self : envelope.E2eEnvelope) : Result profile1.FrameKind := do
+  match self.mode with
+  | envelope.EnvelopeMode.Origin kind _ _ =>
+    profile1.OriginKind.impl.frame_kind kind
+  | envelope.EnvelopeMode.Reply _ => ok profile1.FrameKind.Response
 
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eError}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 84:15-84:20 -/
-@[reducible]
-def profile1.E2eError.Insts.CoreCloneClone : core.clone.Clone profile1.E2eError
-  := {
-  clone := profile1.E2eError.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::E2eError}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 84:9-84:13 -/
-@[reducible]
-def profile1.E2eError.Insts.CoreMarkerCopy : core.marker.Copy profile1.E2eError
-  := {
-  cloneInst := profile1.E2eError.Insts.CoreCloneClone
-}
-
-/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::ProtectedHeader}::clone]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 115:15-115:20
+/-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::expected_id]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 133:4-138:5
     Visibility: public -/
-def profile1.ProtectedHeader.Insts.CoreCloneClone.clone
-  (self : profile1.ProtectedHeader) : Result profile1.ProtectedHeader := do
-  ok self
+def envelope.E2eEnvelope.impl.expected_id
+  (self : envelope.E2eEnvelope) : Result data_id.DataId := do
+  match self.mode with
+  | envelope.EnvelopeMode.Origin _ sender_id _ => ok sender_id
+  | envelope.EnvelopeMode.Reply reply => ok reply.server_id
 
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::ProtectedHeader}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 115:15-115:20 -/
-@[reducible]
-def profile1.ProtectedHeader.Insts.CoreCloneClone : core.clone.Clone
-  profile1.ProtectedHeader := {
-  clone := profile1.ProtectedHeader.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::ProtectedHeader}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 115:9-115:13 -/
-@[reducible]
-def profile1.ProtectedHeader.Insts.CoreMarkerCopy : core.marker.Copy
-  profile1.ProtectedHeader := {
-  cloneInst := profile1.ProtectedHeader.Insts.CoreCloneClone
-}
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::frame_kind]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 125:4-127:5
-    Visibility: public -/
-def profile1.ProtectedHeader.impl.frame_kind
-  (self : profile1.ProtectedHeader) : Result profile1.FrameKind := do
-  ok self.header_kind
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::byte_len]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 132:4-134:5
-    Visibility: public -/
-def profile1.ProtectedHeader.impl.byte_len
-  (self : profile1.ProtectedHeader) : Result Std.Usize := do
-  profile1.FrameKind.impl.header_size self.header_kind
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::as_bytes]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 139:4-144:5
-    Visibility: public -/
-def profile1.ProtectedHeader.impl.as_bytes
-  (self : profile1.ProtectedHeader) : Result (Slice Std.U8) := do
-  let s ← lift (Array.to_slice self.raw_octets)
-  let i ← profile1.FrameKind.impl.header_size self.header_kind
+/-- [up_wire_e2e::profile1::contains_data_id]: loop body 0:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 318:4-325:1 -/
+@[rust_loop_body]
+def profile1.contains_data_id_loop.body
+  (declared : Slice data_id.DataId) (target : data_id.DataId) (idx : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize Bool)
+  := do
   let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
-      s { «end» := i }
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice data_id.DataId)
+      declared idx
   match o with
-  | none => ok (Array.to_slice (Std.Array.empty Std.U8))
-  | some slice => ok slice
+  | none => ok (done false)
+  | some entry =>
+    if entry.raw = target.raw
+    then ok (done true)
+    else
+      let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+      ok (cont idx1)
 
-/-- [up_wire_e2e::profile1::read_data_id]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 308:0-310:1 -/
-def profile1.read_data_id
-  (frame : Slice Std.U8) (offset : Std.Usize) : Result data_id.DataId := do
-  let i ← checksum.read_big_endian_field frame offset 4#usize
-  let i1 ← lift (UScalar.cast .U32 i)
-  data_id.DataId.impl.new i1
+/-- [up_wire_e2e::profile1::contains_data_id]: loop 0:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 318:4-325:1 -/
+@[rust_loop]
+def profile1.contains_data_id_loop
+  (idx : Std.Usize) (declared : Slice data_id.DataId) (target : data_id.DataId)
+  :
+  Result Bool
+  := do
+  loop
+    (fun idx1 => profile1.contains_data_id_loop.body declared target idx1)
+    idx
 
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::data_id]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 148:4-150:5
-    Visibility: public -/
-def profile1.ProtectedHeader.impl.data_id
-  (self : profile1.ProtectedHeader) : Result data_id.DataId := do
-  let s ← lift (Array.to_slice self.raw_octets)
-  profile1.read_data_id s 0#usize
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::declared_extent]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 155:4-157:5
-    Visibility: public -/
-def profile1.ProtectedHeader.impl.declared_extent
-  (self : profile1.ProtectedHeader) : Result Std.U32 := do
-  let s ← lift (Array.to_slice self.raw_octets)
-  let i ← checksum.read_big_endian_field s 4#usize 4#usize
-  ok (UScalar.cast .U32 i)
-
-/-- [up_wire_e2e::profile1::read_stamp]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 314:0-324:1 -/
-def profile1.read_stamp
-  (frame : Slice Std.U8) : Result stamp.SequenceStamp := do
-  let i ← checksum.read_big_endian_field frame 8#usize 6#usize
-  let i1 ← lift (UScalar.cast .U64 i)
-  let i2 ← checksum.read_big_endian_field frame 14#usize 10#usize
-  ok { counter := { raw := i1 }, incarnation := { raw := i2 } }
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::stamp]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 161:4-163:5
-    Visibility: public -/
-def profile1.ProtectedHeader.impl.stamp
-  (self : profile1.ProtectedHeader) : Result stamp.SequenceStamp := do
-  let s ← lift (Array.to_slice self.raw_octets)
-  profile1.read_stamp s
-
-/-- [up_wire_e2e::profile1::read_crc]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 328:0-330:1 -/
-def profile1.read_crc
-  (kind : profile1.FrameKind) (frame : Slice Std.U8) : Result Std.U64 := do
-  let i ← profile1.FrameKind.impl.crc_offset kind
-  let i1 ← checksum.read_big_endian_field frame i 8#usize
-  ok (UScalar.cast .U64 i1)
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::stored_crc]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 168:4-170:5
-    Visibility: public -/
-def profile1.ProtectedHeader.impl.stored_crc
-  (self : profile1.ProtectedHeader) : Result Std.U64 := do
-  let s ← lift (Array.to_slice self.raw_octets)
-  profile1.read_crc self.header_kind s
-
-/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::VerifiedPayload<'a>}::clone]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 196:15-196:20
-    Visibility: public -/
-def profile1.VerifiedPayload.Insts.CoreCloneClone.clone
-  (self : profile1.VerifiedPayload) : Result profile1.VerifiedPayload := do
-  ok self
-
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::VerifiedPayload<'a>}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 196:15-196:20 -/
+/-- [up_wire_e2e::profile1::contains_data_id]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 316:0-325:1 -/
 @[reducible]
-def profile1.VerifiedPayload.Insts.CoreCloneClone : core.clone.Clone
-  profile1.VerifiedPayload := {
-  clone := profile1.VerifiedPayload.Insts.CoreCloneClone.clone
-}
+def profile1.contains_data_id
+  (declared : Slice data_id.DataId) (target : data_id.DataId) :
+  Result Bool
+  := do
+  profile1.contains_data_id_loop 0#usize declared target
 
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::VerifiedPayload<'a>}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 196:9-196:13 -/
-@[reducible]
-def profile1.VerifiedPayload.Insts.CoreMarkerCopy : core.marker.Copy
-  profile1.VerifiedPayload := {
-  cloneInst := profile1.VerifiedPayload.Insts.CoreCloneClone
-}
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::payload]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 207:4-213:5
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::classify_id]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 489:4-501:5
     Visibility: public -/
-def profile1.VerifiedPayload.impl.payload
-  (self : profile1.VerifiedPayload) : Result (Slice Std.U8) := do
-  let i ← profile1.FrameKind.impl.header_size self.header_kind
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
-      Std.U8) self.frame_octets { start := i }
-  match o with
-  | none => ok (Array.to_slice (Std.Array.empty Std.U8))
-  | some payload => ok payload
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::frame_kind]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 217:4-219:5
-    Visibility: public -/
-def profile1.VerifiedPayload.impl.frame_kind
-  (self : profile1.VerifiedPayload) : Result profile1.FrameKind := do
-  ok self.header_kind
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::data_id]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 223:4-225:5
-    Visibility: public -/
-def profile1.VerifiedPayload.impl.data_id
-  (self : profile1.VerifiedPayload) : Result data_id.DataId := do
-  profile1.read_data_id self.frame_octets 0#usize
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::stamp]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 229:4-231:5
-    Visibility: public -/
-def profile1.VerifiedPayload.impl.stamp
-  (self : profile1.VerifiedPayload) : Result stamp.SequenceStamp := do
-  profile1.read_stamp self.frame_octets
+def profile1.E2eProfile1.impl.classify_id
+  (expected : data_id.DataId) (declared : Slice data_id.DataId)
+  (wire_id : data_id.DataId) :
+  Result (core.result.Result Unit profile1.E2eError)
+  := do
+  let b ← profile1.contains_data_id declared wire_id
+  if b
+  then
+    if wire_id.raw != expected.raw
+    then ok (core.result.Result.Err profile1.E2eError.IdentityMismatch)
+    else ok (core.result.Result.Ok ())
+  else ok (core.result.Result.Err profile1.E2eError.UndeclaredId)
 
 /-- [up_wire_e2e::response::{up_wire_e2e::response::RefusalKind}::from_wire_code]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 60:4-71:5
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 89:4-100:5
     Visibility: public -/
 def response.RefusalKind.impl.from_wire_code
   (code : Std.U8) : Result (Option response.RefusalKind) := do
@@ -2065,12 +2359,20 @@ def response.RefusalKind.impl.from_wire_code
   | 7#uscalar => ok (some response.RefusalKind.Older)
   | _ => ok none
 
+/-- [up_wire_e2e::response::u16_to_i32]:
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 16:0-19:1 -/
+def response.u16_to_i32 (value : Std.U16) : Result Std.I32 := do
+  let a ← lift (core.num.U16.to_be_bytes value)
+  let b0 ← Array.index_usize a 0#usize
+  let b1 ← Array.index_usize a 1#usize
+  ok (core.num.I32.from_be_bytes (Array.make 4#usize [ 0#u8, 0#u8, b0, b1 ]))
+
 /-- [up_wire_e2e::response::REFUSED_STATUS]
     Source: 'crates/up-wire-e2e/src/response.rs', lines 13:0-13:31 -/
 @[global_simps, irreducible] def response.REFUSED_STATUS : Std.U16 := 10#u16
 
 /-- [up_wire_e2e::response::{up_wire_e2e::response::ResponseFields}::decode]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 152:4-188:5
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 181:4-217:5
     Visibility: public -/
 def response.ResponseFields.impl.decode
   (self : response.ResponseFields) :
@@ -2090,7 +2392,7 @@ def response.ResponseFields.impl.decode
     else
       if self.result = 1#u8
       then
-        let i ← lift (UScalar.hcast .I32 self.status)
+        let i ← response.u16_to_i32 self.status
         let o ← up_core.status.UCode.impl.from_i32 i
         match o with
         | none =>
@@ -2124,156 +2426,19 @@ def response.ResponseFields.impl.decode
                 kind))
 
 /-- [up_wire_e2e::profile1::read_response_fields]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 334:0-340:1 -/
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 355:0-361:1 -/
 def profile1.read_response_fields
   (frame : Slice Std.U8) : Result response.ResponseFields := do
   let i ← checksum.read_big_endian_field frame 29#usize 1#usize
-  let i1 ← lift (UScalar.cast .U8 i)
+  let i1 ← checksum.u128_low_u8 i
   let i2 ← checksum.read_big_endian_field frame 30#usize 2#usize
-  let i3 ← lift (UScalar.cast .U16 i2)
+  let i3 ← checksum.u128_low_u16 i2
   let i4 ← checksum.read_big_endian_field frame 32#usize 1#usize
-  let i5 ← lift (UScalar.cast .U8 i4)
+  let i5 ← checksum.u128_low_u8 i4
   ok { result := i1, status := i3, refusal := i5 }
 
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::reply_outcome]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 235:4-244:5
-    Visibility: public -/
-def profile1.VerifiedPayload.impl.reply_outcome
-  (self : profile1.VerifiedPayload) :
-  Result (Option response.ReplyOutcome)
-  := do
-  match self.header_kind with
-  | profile1.FrameKind.Topic => ok none
-  | profile1.FrameKind.Request => ok none
-  | profile1.FrameKind.Response =>
-    let rf ← profile1.read_response_fields self.frame_octets
-    let r ← response.ResponseFields.impl.decode rf
-    match r with
-    | core.result.Result.Ok outcome => ok (some outcome)
-    | core.result.Result.Err _ => ok none
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::check_echo]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 253:4-273:5
-    Visibility: public -/
-def profile1.VerifiedPayload.impl.check_echo
-  (self : profile1.VerifiedPayload) (expectation : response.ReplyExpectation) :
-  Result (core.result.Result Unit response.EchoError)
-  := do
-  match self.header_kind with
-  | profile1.FrameKind.Topic =>
-    ok (core.result.Result.Err response.EchoError.NotAResponse)
-  | profile1.FrameKind.Request =>
-    ok (core.result.Result.Err response.EchoError.NotAResponse)
-  | profile1.FrameKind.Response =>
-    let di ← profile1.read_data_id self.frame_octets 24#usize
-    if di.raw != expectation.client_id.raw
-    then ok (core.result.Result.Err response.EchoError.ClientMismatch)
-    else
-      let observed ← profile1.read_stamp self.frame_octets
-      if observed.counter.raw != expectation.sent_stamp.counter.raw
-      then ok (core.result.Result.Err response.EchoError.StampMismatch)
-      else
-        if observed.incarnation.raw != expectation.sent_stamp.incarnation.raw
-        then ok (core.result.Result.Err response.EchoError.StampMismatch)
-        else
-          let rf ← profile1.read_response_fields self.frame_octets
-          let i ← lift (UScalar.hcast .I32 rf.status)
-          let i1 ←
-            up_core.status.UStatusCode.impl.raw_code
-              expectation.outer_commstatus
-          if i != i1
-          then ok (core.result.Result.Err response.EchoError.StatusMismatch)
-          else ok (core.result.Result.Ok ())
-
-/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::CoveredFrame<'a>}::clone]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 280:15-280:20
-    Visibility: public -/
-def profile1.CoveredFrame.Insts.CoreCloneClone.clone
-  (self : profile1.CoveredFrame) : Result profile1.CoveredFrame := do
-  ok self
-
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::CoveredFrame<'a>}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 280:15-280:20 -/
-@[reducible]
-def profile1.CoveredFrame.Insts.CoreCloneClone : core.clone.Clone
-  profile1.CoveredFrame := {
-  clone := profile1.CoveredFrame.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::CoveredFrame<'a>}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 280:9-280:13 -/
-@[reducible]
-def profile1.CoveredFrame.Insts.CoreMarkerCopy : core.marker.Copy
-  profile1.CoveredFrame := {
-  cloneInst := profile1.CoveredFrame.Insts.CoreCloneClone
-}
-
-/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eProfile1}::clone]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 291:15-291:20
-    Visibility: public -/
-def profile1.E2eProfile1.Insts.CoreCloneClone.clone
-  (self : profile1.E2eProfile1) : Result profile1.E2eProfile1 := do
-  ok self
-
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eProfile1}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 291:15-291:20 -/
-@[reducible]
-def profile1.E2eProfile1.Insts.CoreCloneClone : core.clone.Clone
-  profile1.E2eProfile1 := {
-  clone := profile1.E2eProfile1.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::E2eProfile1}]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 291:9-291:13 -/
-@[reducible]
-def profile1.E2eProfile1.Insts.CoreMarkerCopy : core.marker.Copy
-  profile1.E2eProfile1 := {
-  cloneInst := profile1.E2eProfile1.Insts.CoreCloneClone
-}
-
-/-- [up_wire_e2e::profile1::contains_data_id]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 297:4-304:1 -/
-@[rust_loop_body]
-def profile1.contains_data_id_loop.body
-  (declared : Slice data_id.DataId) (target : data_id.DataId) (idx : Std.Usize)
-  :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice data_id.DataId)
-      declared idx
-  match o with
-  | none => ok (done false)
-  | some entry =>
-    if entry.raw = target.raw
-    then ok (done true)
-    else
-      let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
-      ok (cont idx1)
-
-/-- [up_wire_e2e::profile1::contains_data_id]: loop 0:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 297:4-304:1 -/
-@[rust_loop]
-def profile1.contains_data_id_loop
-  (idx : Std.Usize) (declared : Slice data_id.DataId) (target : data_id.DataId)
-  :
-  Result Bool
-  := do
-  loop
-    (fun idx1 => profile1.contains_data_id_loop.body declared target idx1)
-    idx
-
-/-- [up_wire_e2e::profile1::contains_data_id]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 295:0-304:1 -/
-@[reducible]
-def profile1.contains_data_id
-  (declared : Slice data_id.DataId) (target : data_id.DataId) :
-  Result Bool
-  := do
-  profile1.contains_data_id_loop 0#usize declared target
-
 /-- [up_wire_e2e::profile1::check_method_fields]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 343:0-357:1 -/
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 364:0-378:1 -/
 def profile1.check_method_fields
   (kind : profile1.FrameKind) (frame : Slice Std.U8) : Result Bool := do
   match kind with
@@ -2303,8 +2468,254 @@ def profile1.check_method_fields
       else ok false
     else ok false
 
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::crc_offset]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 53:4-58:5
+    Visibility: public -/
+def profile1.FrameKind.impl.crc_offset
+  (self : profile1.FrameKind) : Result Std.Usize := do
+  match self with
+  | profile1.FrameKind.Topic => ok 24#usize
+  | profile1.FrameKind.Request => ok 40#usize
+  | profile1.FrameKind.Response => ok 40#usize
+
+/-- [up_wire_e2e::profile1::read_crc]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 349:0-351:1 -/
+def profile1.read_crc
+  (kind : profile1.FrameKind) (frame : Slice Std.U8) : Result Std.U64 := do
+  let i ← profile1.FrameKind.impl.crc_offset kind
+  let i1 ← checksum.read_big_endian_field frame i 8#usize
+  checksum.u128_low_u64 i1
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::header_size]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 43:4-48:5
+    Visibility: public -/
+def profile1.FrameKind.impl.header_size
+  (self : profile1.FrameKind) : Result Std.Usize := do
+  match self with
+  | profile1.FrameKind.Topic => ok 32#usize
+  | profile1.FrameKind.Request => ok 48#usize
+  | profile1.FrameKind.Response => ok 48#usize
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::check_integrity]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 463:4-481:5
+    Visibility: public -/
+def profile1.E2eProfile1.impl.check_integrity
+  (kind : profile1.FrameKind) (covered : profile1.CoveredFrame) :
+  Result (core.result.Result Unit profile1.E2eError)
+  := do
+  let i := Slice.len covered.frame
+  let i1 ← profile1.FrameKind.impl.header_size kind
+  if i < i1
+  then ok (core.result.Result.Err profile1.E2eError.Corrupt)
+  else
+    let i2 ← checksum.read_big_endian_field covered.frame 4#usize 4#usize
+    let i3 ← checksum.u128_low_u64 i2
+    let i4 := Slice.len covered.frame
+    let i5 ← checksum.usize_to_u64 i4
+    if i3 != i5
+    then ok (core.result.Result.Err profile1.E2eError.Corrupt)
+    else
+      let b ← profile1.check_method_fields kind covered.frame
+      if b
+      then
+        let i6 ← profile1.FrameKind.impl.crc_offset kind
+        let o ←
+          core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+            Std.U8) covered.frame { «end» := i6 }
+        match o with
+        | none => ok (core.result.Result.Err profile1.E2eError.Corrupt)
+        | some front =>
+          let i7 ← checksum.Crc64Xz.impl.compute_pair front covered.payload
+          let i8 ← profile1.read_crc kind covered.frame
+          if i7 = i8
+          then ok (core.result.Result.Ok ())
+          else ok (core.result.Result.Err profile1.E2eError.Corrupt)
+      else ok (core.result.Result.Err profile1.E2eError.Corrupt)
+
+/-- [up_wire_e2e::profile1::read_data_id]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 329:0-331:1 -/
+def profile1.read_data_id
+  (frame : Slice Std.U8) (offset : Std.Usize) : Result data_id.DataId := do
+  let i ← checksum.read_big_endian_field frame offset 4#usize
+  let i1 ← checksum.u128_low_u32 i
+  data_id.DataId.impl.new i1
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::verify_serialized]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 515:4-536:5
+    Visibility: public -/
+def profile1.E2eProfile1.impl.verify_serialized
+  (kind : profile1.FrameKind) (expected : data_id.DataId)
+  (declared : Slice data_id.DataId) (frame : Slice Std.U8) :
+  Result (core.result.Result profile1.VerifiedPayload profile1.E2eError)
+  := do
+  let i ← profile1.FrameKind.impl.header_size kind
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) frame { start := i }
+  match o with
+  | none => ok (core.result.Result.Err profile1.E2eError.Corrupt)
+  | some payload =>
+    let r ← profile1.E2eProfile1.impl.check_integrity kind { frame, payload }
+    match r with
+    | core.result.Result.Ok _ =>
+      let di ← profile1.read_data_id frame 0#usize
+      let r1 ← profile1.E2eProfile1.impl.classify_id expected declared di
+      match r1 with
+      | core.result.Result.Ok _ =>
+        ok (core.result.Result.Ok
+          { frame_octets := frame, header_kind := kind })
+      | core.result.Result.Err error => ok (core.result.Result.Err error)
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::payload]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 228:4-234:5
+    Visibility: public -/
+def profile1.VerifiedPayload.impl.payload
+  (self : profile1.VerifiedPayload) : Result (Slice Std.U8) := do
+  let i ← profile1.FrameKind.impl.header_size self.header_kind
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) self.frame_octets { start := i }
+  match o with
+  | none => ok (Array.to_slice (Std.Array.empty Std.U8))
+  | some payload => ok payload
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eError}::to_status_code]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 114:4-127:5
+    Visibility: public -/
+def profile1.E2eError.impl.to_status_code
+  (self : profile1.E2eError) : Result up_core.status.UStatusCode := do
+  match self with
+  | profile1.E2eError.Corrupt => up_core.status.UStatusCode.impl.DATA_LOSS
+  | profile1.E2eError.UndeclaredId =>
+    up_core.status.UStatusCode.impl.PERMISSION_DENIED
+  | profile1.E2eError.IdentityMismatch =>
+    up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+  | profile1.E2eError.ExtentOverflow =>
+    up_core.status.UStatusCode.impl.OUT_OF_RANGE
+  | profile1.E2eError.CounterOutOfRange =>
+    up_core.status.UStatusCode.impl.OUT_OF_RANGE
+  | profile1.E2eError.StartOutOfRange =>
+    up_core.status.UStatusCode.impl.OUT_OF_RANGE
+  | profile1.E2eError.IncarnationOutOfRange =>
+    up_core.status.UStatusCode.impl.OUT_OF_RANGE
+  | profile1.E2eError.InvalidResultCode =>
+    up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+  | profile1.E2eError.InvalidStatusCode =>
+    up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+  | profile1.E2eError.InvalidRefusalCode =>
+    up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+
+/-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::verify]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 183:4-193:5
+    Visibility: public -/
+def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.verify
+  (self : envelope.E2eEnvelope) (frame : Slice Std.U8) :
+  Result (core.result.Result (Slice Std.U8) up_core.status.UStatusCode)
+  := do
+  let fk ← envelope.E2eEnvelope.impl.frame_kind self
+  let di ← envelope.E2eEnvelope.impl.expected_id self
+  let r ←
+    profile1.E2eProfile1.impl.verify_serialized fk di self.declared frame
+  match r with
+  | core.result.Result.Ok vp =>
+    let s ← profile1.VerifiedPayload.impl.payload vp
+    ok (core.result.Result.Ok s)
+  | core.result.Result.Err error =>
+    let uc ← profile1.E2eError.impl.to_status_code error
+    ok (core.result.Result.Err uc)
+
+/-- [up_wire_e2e::response::{up_wire_e2e::response::RefusalKind}::wire_code]:
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 68:4-78:5
+    Visibility: public -/
+def response.RefusalKind.impl.wire_code
+  (self : response.RefusalKind) : Result Std.U8 := do
+  match self with
+  | response.RefusalKind.Stale => ok 1#u8
+  | response.RefusalKind.Duplicate => ok 2#u8
+  | response.RefusalKind.OutOfWindow => ok 3#u8
+  | response.RefusalKind.BelowFloor => ok 4#u8
+  | response.RefusalKind.Contended => ok 5#u8
+  | response.RefusalKind.Retired => ok 6#u8
+  | response.RefusalKind.Older => ok 7#u8
+
+/-- [up_wire_e2e::response::ucode_wire_status]:
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 22:0-42:1 -/
+def response.ucode_wire_status
+  (code : up_core.status.UCode) : Result Std.U16 := do
+  match code with
+  | up_core.status.UCode.Ok => ok 0#u16
+  | up_core.status.UCode.Cancelled => ok 1#u16
+  | up_core.status.UCode.Unknown => ok 2#u16
+  | up_core.status.UCode.InvalidArgument => ok 3#u16
+  | up_core.status.UCode.DeadlineExceeded => ok 4#u16
+  | up_core.status.UCode.NotFound => ok 5#u16
+  | up_core.status.UCode.AlreadyExists => ok 6#u16
+  | up_core.status.UCode.PermissionDenied => ok 7#u16
+  | up_core.status.UCode.ResourceExhausted => ok 8#u16
+  | up_core.status.UCode.FailedPrecondition => ok 9#u16
+  | up_core.status.UCode.Aborted => ok 10#u16
+  | up_core.status.UCode.OutOfRange => ok 11#u16
+  | up_core.status.UCode.Unimplemented => ok 12#u16
+  | up_core.status.UCode.Internal => ok 13#u16
+  | up_core.status.UCode.Unavailable => ok 14#u16
+  | up_core.status.UCode.DataLoss => ok 15#u16
+  | up_core.status.UCode.Unauthenticated => ok 16#u16
+
+/-- [up_wire_e2e::response::{up_wire_e2e::response::ReplyOutcome}::to_fields]:
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 121:4-143:5
+    Visibility: public -/
+def response.ReplyOutcome.impl.to_fields
+  (self : response.ReplyOutcome) : Result response.ResponseFields := do
+  let i ←
+    match self with
+    | response.ReplyOutcome.Value => ok 0#u8
+    | response.ReplyOutcome.Failed _ => ok 1#u8
+    | response.ReplyOutcome.FinalRefusal _ => ok 2#u8
+    | response.ReplyOutcome.AdvisoryRefusal _ => ok 3#u8
+  let i1 ←
+    match self with
+    | response.ReplyOutcome.Value => ok 0#u16
+    | response.ReplyOutcome.Failed code =>
+      do
+      let u ← up_core.status.RefusalCode.impl.code code
+      response.ucode_wire_status u
+    | response.ReplyOutcome.FinalRefusal _ => ok response.REFUSED_STATUS
+    | response.ReplyOutcome.AdvisoryRefusal _ => ok response.REFUSED_STATUS
+  match self with
+  | response.ReplyOutcome.Value =>
+    ok { result := i, status := i1, refusal := 0#u8 }
+  | response.ReplyOutcome.Failed _ =>
+    ok { result := i, status := i1, refusal := 0#u8 }
+  | response.ReplyOutcome.FinalRefusal kind =>
+    let i2 ← response.RefusalKind.impl.wire_code kind
+    ok { result := i, status := i1, refusal := i2 }
+  | response.ReplyOutcome.AdvisoryRefusal kind =>
+    let i2 ← response.RefusalKind.impl.wire_code kind
+    ok { result := i, status := i1, refusal := i2 }
+
+/-- [up_wire_e2e::profile1::MAX_EXTENT]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 21:0-21:36 -/
+@[global_simps, irreducible]
+def profile1.MAX_EXTENT : Std.U64 := 4294967295#u64
+
+/-- [up_wire_e2e::profile1::frame_extent]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 412:0-419:1 -/
+def profile1.frame_extent
+  (kind : profile1.FrameKind) (payload_len : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i ← profile1.FrameKind.impl.header_size kind
+  let i1 ← checksum.usize_to_u64 i
+  let i2 ← checksum.usize_to_u64 payload_len
+  let extent ← lift (core.num.U64.saturating_add i1 i2)
+  if extent > profile1.MAX_EXTENT
+  then ok none
+  else let i3 ← checksum.u64_low_u32 extent
+       ok (some i3)
+
 /-- [up_wire_e2e::profile1::header_crc]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 360:0-366:1 -/
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 381:0-387:1 -/
 def profile1.header_crc
   (octets : Array Std.U8 48#usize) (front_len : Std.Usize)
   (payload : Slice Std.U8) :
@@ -2318,8 +2729,23 @@ def profile1.header_crc
   | none => ok 0#u64
   | some front => checksum.Crc64Xz.impl.compute_pair front payload
 
+/-- [up_wire_e2e::profile1::seal_header]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 404:0-408:1 -/
+def profile1.seal_header
+  (header : profile1.ProtectedHeader) (payload : Slice Std.U8) :
+  Result profile1.ProtectedHeader
+  := do
+  let front_len ← profile1.FrameKind.impl.crc_offset header.header_kind
+  let i ← profile1.header_crc header.raw_octets front_len payload
+  let tag ← checksum.encode_u64_big_endian i
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut header.raw_octets)
+  let s1 ← lift (Array.to_slice tag)
+  let s2 ← data_id.write_slice s front_len s1
+  let a := to_slice_mut_back s2
+  ok { header with raw_octets := a }
+
 /-- [up_wire_e2e::profile1::write_common]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 370:0-375:1 -/
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 391:0-396:1 -/
 def profile1.write_common
   (octets : Array Std.U8 48#usize) (id : data_id.DataId) (extent : Std.U32)
   (stamp : stamp.SequenceStamp) :
@@ -2346,222 +2772,8 @@ def profile1.write_common
   let s11 ← data_id.write_slice s9 14#usize s10
   ok (to_slice_mut_back3 s11)
 
-/-- [up_wire_e2e::profile1::seal_header]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 383:0-387:1 -/
-def profile1.seal_header
-  (header : profile1.ProtectedHeader) (payload : Slice Std.U8) :
-  Result profile1.ProtectedHeader
-  := do
-  let front_len ← profile1.FrameKind.impl.crc_offset header.header_kind
-  let i ← profile1.header_crc header.raw_octets front_len payload
-  let tag ← checksum.encode_u64_big_endian i
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut header.raw_octets)
-  let s1 ← lift (Array.to_slice tag)
-  let s2 ← data_id.write_slice s front_len s1
-  let a := to_slice_mut_back s2
-  ok { header with raw_octets := a }
-
-/-- [up_wire_e2e::profile1::frame_extent]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 391:0-398:1 -/
-def profile1.frame_extent
-  (kind : profile1.FrameKind) (payload_len : Std.Usize) :
-  Result (Option Std.U32)
-  := do
-  let i ← profile1.FrameKind.impl.header_size kind
-  let i1 ← lift (UScalar.cast .U128 i)
-  let i2 ← lift (UScalar.cast .U128 payload_len)
-  let extent ← lift (core.num.U128.saturating_add i1 i2)
-  if extent > profile1.MAX_EXTENT
-  then ok none
-  else let i3 ← lift (UScalar.cast .U32 extent)
-       ok (some i3)
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::stored_crc]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 406:4-411:5
-    Visibility: public -/
-def profile1.E2eProfile1.impl.stored_crc
-  (kind : profile1.FrameKind) (frame : Slice Std.U8) :
-  Result (Option Std.U64)
-  := do
-  let i := Slice.len frame
-  let i1 ← profile1.FrameKind.impl.header_size kind
-  if i < i1
-  then ok none
-  else let i2 ← profile1.read_crc kind frame
-       ok (some i2)
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::extract_stamp]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 426:4-431:5
-    Visibility: public -/
-def profile1.E2eProfile1.impl.extract_stamp
-  (frame : Slice Std.U8) : Result (Option stamp.SequenceStamp) := do
-  let i := Slice.len frame
-  if i < profile1.STAMP_END
-  then ok none
-  else let ss ← profile1.read_stamp frame
-       ok (some ss)
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::check_integrity]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 442:4-460:5
-    Visibility: public -/
-def profile1.E2eProfile1.impl.check_integrity
-  (kind : profile1.FrameKind) (covered : profile1.CoveredFrame) :
-  Result (core.result.Result Unit profile1.E2eError)
-  := do
-  let i := Slice.len covered.frame
-  let i1 ← profile1.FrameKind.impl.header_size kind
-  if i < i1
-  then ok (core.result.Result.Err profile1.E2eError.Corrupt)
-  else
-    let i2 ← checksum.read_big_endian_field covered.frame 4#usize 4#usize
-    let i3 := Slice.len covered.frame
-    let i4 ← lift (UScalar.cast .U128 i3)
-    if i2 != i4
-    then ok (core.result.Result.Err profile1.E2eError.Corrupt)
-    else
-      let b ← profile1.check_method_fields kind covered.frame
-      if b
-      then
-        let i5 ← profile1.FrameKind.impl.crc_offset kind
-        let o ←
-          core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
-            Std.U8) covered.frame { «end» := i5 }
-        match o with
-        | none => ok (core.result.Result.Err profile1.E2eError.Corrupt)
-        | some front =>
-          let i6 ← checksum.Crc64Xz.impl.compute_pair front covered.payload
-          let i7 ← profile1.read_crc kind covered.frame
-          if i6 = i7
-          then ok (core.result.Result.Ok ())
-          else ok (core.result.Result.Err profile1.E2eError.Corrupt)
-      else ok (core.result.Result.Err profile1.E2eError.Corrupt)
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::classify_id]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 468:4-480:5
-    Visibility: public -/
-def profile1.E2eProfile1.impl.classify_id
-  (expected : data_id.DataId) (declared : Slice data_id.DataId)
-  (wire_id : data_id.DataId) :
-  Result (core.result.Result Unit profile1.E2eError)
-  := do
-  let b ← profile1.contains_data_id declared wire_id
-  if b
-  then
-    if wire_id.raw != expected.raw
-    then ok (core.result.Result.Err profile1.E2eError.IdentityMismatch)
-    else ok (core.result.Result.Ok ())
-  else ok (core.result.Result.Err profile1.E2eError.UndeclaredId)
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::verify_serialized]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 494:4-515:5
-    Visibility: public -/
-def profile1.E2eProfile1.impl.verify_serialized
-  (kind : profile1.FrameKind) (expected : data_id.DataId)
-  (declared : Slice data_id.DataId) (frame : Slice Std.U8) :
-  Result (core.result.Result profile1.VerifiedPayload profile1.E2eError)
-  := do
-  let i ← profile1.FrameKind.impl.header_size kind
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
-      Std.U8) frame { start := i }
-  match o with
-  | none => ok (core.result.Result.Err profile1.E2eError.Corrupt)
-  | some payload =>
-    let r ← profile1.E2eProfile1.impl.check_integrity kind { frame, payload }
-    match r with
-    | core.result.Result.Ok _ =>
-      let di ← profile1.read_data_id frame 0#usize
-      let r1 ← profile1.E2eProfile1.impl.classify_id expected declared di
-      match r1 with
-      | core.result.Result.Ok _ =>
-        ok (core.result.Result.Ok
-          { frame_octets := frame, header_kind := kind })
-      | core.result.Result.Err error => ok (core.result.Result.Err error)
-    | core.result.Result.Err error => ok (core.result.Result.Err error)
-
-/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::protect_origin]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 535:4-564:5
-    Visibility: public -/
-def profile1.E2eProfile1.impl.protect_origin
-  (kind : profile1.OriginKind) (origin_id : data_id.DataId)
-  (stamp : stamp.SequenceStamp) (payload : Slice Std.U8) :
-  Result (core.result.Result profile1.ProtectedHeader profile1.E2eError)
-  := do
-  let header_kind ← profile1.OriginKind.impl.frame_kind kind
-  let i := Slice.len payload
-  let o ← profile1.frame_extent header_kind i
-  match o with
-  | none => ok (core.result.Result.Err profile1.E2eError.ExtentOverflow)
-  | some extent =>
-    let a := Array.repeat 48#usize 0#u8
-    let a1 ← profile1.write_common a origin_id extent stamp
-    let a2 ←
-      match kind with
-      | profile1.OriginKind.Topic => ok a1
-      | profile1.OriginKind.Request =>
-        do
-        let (s, to_slice_mut_back) ← lift (Array.to_slice_mut a1)
-        let a3 ← checksum.encode_u32_big_endian origin_id.raw
-        let s1 ← lift (Array.to_slice a3)
-        let s2 ← data_id.write_slice s 24#usize s1
-        let a4 := to_slice_mut_back s2
-        let (s3, to_slice_mut_back1) ← lift (Array.to_slice_mut a4)
-        let s4 ← lift (Array.to_slice (Array.make 1#usize [ 2#u8 ]))
-        let s5 ← data_id.write_slice s3 28#usize s4
-        ok (to_slice_mut_back1 s5)
-    let header ←
-      profile1.seal_header { raw_octets := a2, header_kind } payload
-    ok (core.result.Result.Ok header)
-
-/-- [up_wire_e2e::response::{up_wire_e2e::response::RefusalKind}::wire_code]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 39:4-49:5
-    Visibility: public -/
-def response.RefusalKind.impl.wire_code
-  (self : response.RefusalKind) : Result Std.U8 := do
-  match self with
-  | response.RefusalKind.Stale => ok 1#u8
-  | response.RefusalKind.Duplicate => ok 2#u8
-  | response.RefusalKind.OutOfWindow => ok 3#u8
-  | response.RefusalKind.BelowFloor => ok 4#u8
-  | response.RefusalKind.Contended => ok 5#u8
-  | response.RefusalKind.Retired => ok 6#u8
-  | response.RefusalKind.Older => ok 7#u8
-
-/-- [up_wire_e2e::response::{up_wire_e2e::response::ReplyOutcome}::to_fields]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 92:4-114:5
-    Visibility: public -/
-def response.ReplyOutcome.impl.to_fields
-  (self : response.ReplyOutcome) : Result response.ResponseFields := do
-  let i ←
-    match self with
-    | response.ReplyOutcome.Value => ok 0#u8
-    | response.ReplyOutcome.Failed _ => ok 1#u8
-    | response.ReplyOutcome.FinalRefusal _ => ok 2#u8
-    | response.ReplyOutcome.AdvisoryRefusal _ => ok 3#u8
-  let i1 ←
-    match self with
-    | response.ReplyOutcome.Value => ok 0#u16
-    | response.ReplyOutcome.Failed code =>
-      do
-      let u ← up_core.status.RefusalCode.impl.code code
-      let i2 ← up_core.status.UCode.impl.to_i32 u
-      ok (IScalar.hcast .U16 i2)
-    | response.ReplyOutcome.FinalRefusal _ => ok response.REFUSED_STATUS
-    | response.ReplyOutcome.AdvisoryRefusal _ => ok response.REFUSED_STATUS
-  match self with
-  | response.ReplyOutcome.Value =>
-    ok { result := i, status := i1, refusal := 0#u8 }
-  | response.ReplyOutcome.Failed _ =>
-    ok { result := i, status := i1, refusal := 0#u8 }
-  | response.ReplyOutcome.FinalRefusal kind =>
-    let i2 ← response.RefusalKind.impl.wire_code kind
-    ok { result := i, status := i1, refusal := i2 }
-  | response.ReplyOutcome.AdvisoryRefusal kind =>
-    let i2 ← response.RefusalKind.impl.wire_code kind
-    ok { result := i, status := i1, refusal := i2 }
-
 /-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::protect_reply]:
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 573:4-605:5
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 594:4-626:5
     Visibility: public -/
 def profile1.E2eProfile1.impl.protect_reply
   (reply : response.ReplyDescriptor) (payload : Slice Std.U8) :
@@ -2594,6 +2806,442 @@ def profile1.E2eProfile1.impl.protect_reply
         { raw_octets := a5, header_kind := profile1.FrameKind.Response }
         payload
     ok (core.result.Result.Ok header)
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::protect_origin]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 556:4-585:5
+    Visibility: public -/
+def profile1.E2eProfile1.impl.protect_origin
+  (kind : profile1.OriginKind) (origin_id : data_id.DataId)
+  (stamp : stamp.SequenceStamp) (payload : Slice Std.U8) :
+  Result (core.result.Result profile1.ProtectedHeader profile1.E2eError)
+  := do
+  let header_kind ← profile1.OriginKind.impl.frame_kind kind
+  let i := Slice.len payload
+  let o ← profile1.frame_extent header_kind i
+  match o with
+  | none => ok (core.result.Result.Err profile1.E2eError.ExtentOverflow)
+  | some extent =>
+    let a := Array.repeat 48#usize 0#u8
+    let a1 ← profile1.write_common a origin_id extent stamp
+    let a2 ←
+      match kind with
+      | profile1.OriginKind.Topic => ok a1
+      | profile1.OriginKind.Request =>
+        do
+        let (s, to_slice_mut_back) ← lift (Array.to_slice_mut a1)
+        let a3 ← checksum.encode_u32_big_endian origin_id.raw
+        let s1 ← lift (Array.to_slice a3)
+        let s2 ← data_id.write_slice s 24#usize s1
+        let a4 := to_slice_mut_back s2
+        let (s3, to_slice_mut_back1) ← lift (Array.to_slice_mut a4)
+        let s4 ← lift (Array.to_slice (Array.make 1#usize [ 2#u8 ]))
+        let s5 ← data_id.write_slice s3 28#usize s4
+        ok (to_slice_mut_back1 s5)
+    let header ←
+      profile1.seal_header { raw_octets := a2, header_kind } payload
+    ok (core.result.Result.Ok header)
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::as_bytes]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 160:4-165:5
+    Visibility: public -/
+def profile1.ProtectedHeader.impl.as_bytes
+  (self : profile1.ProtectedHeader) : Result (Slice Std.U8) := do
+  let s ← lift (Array.to_slice self.raw_octets)
+  let i ← profile1.FrameKind.impl.header_size self.header_kind
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+      s { «end» := i }
+  match o with
+  | none => ok (Array.to_slice (Std.Array.empty Std.U8))
+  | some slice => ok slice
+
+/-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::header_len]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 143:4-145:5
+    Visibility: public -/
+def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.header_len
+  (self : envelope.E2eEnvelope) : Result Std.Usize := do
+  let fk ← envelope.E2eEnvelope.impl.frame_kind self
+  profile1.FrameKind.impl.header_size fk
+
+/-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::seal]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 152:4-181:5
+    Visibility: public -/
+def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.seal
+  (self : envelope.E2eEnvelope) (header : Slice Std.U8)
+  (payload : Slice Std.U8) (trailer : Slice Std.U8) :
+  Result ((core.result.Result Unit up_core.status.UStatusCode) × (Slice
+    Std.U8) × (Slice Std.U8))
+  := do
+  let i := Slice.len header
+  let i1 ← envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.header_len self
+  if i != i1
+  then
+    let uc ← up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+    ok (core.result.Result.Err uc, header, trailer)
+  else
+    let b ← core.slice.Slice.is_empty trailer
+    if b
+    then
+      match self.mode with
+      | envelope.EnvelopeMode.Origin kind sender_id stamp =>
+        let r ←
+          profile1.E2eProfile1.impl.protect_origin kind sender_id stamp payload
+        match r with
+        | core.result.Result.Ok «protected» =>
+          let s ← profile1.ProtectedHeader.impl.as_bytes «protected»
+          let header1 ← data_id.write_slice header 0#usize s
+          ok (core.result.Result.Ok (), header1, trailer)
+        | core.result.Result.Err error =>
+          let uc ← profile1.E2eError.impl.to_status_code error
+          ok (core.result.Result.Err uc, header, trailer)
+      | envelope.EnvelopeMode.Reply reply =>
+        let r ← profile1.E2eProfile1.impl.protect_reply reply payload
+        match r with
+        | core.result.Result.Ok «protected» =>
+          let s ← profile1.ProtectedHeader.impl.as_bytes «protected»
+          let header1 ← data_id.write_slice header 0#usize s
+          ok (core.result.Result.Ok (), header1, trailer)
+        | core.result.Result.Err error =>
+          let uc ← profile1.E2eError.impl.to_status_code error
+          ok (core.result.Result.Err uc, header, trailer)
+    else
+      let uc ← up_core.status.UStatusCode.impl.INVALID_ARGUMENT
+      ok (core.result.Result.Err uc, header, trailer)
+
+/-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::trailer_len]:
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 148:4-150:5
+    Visibility: public -/
+def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.trailer_len
+  (self : envelope.E2eEnvelope) : Result Std.Usize := do
+  ok 0#usize
+
+/-- Trait implementation: [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}]
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 141:0-194:1 -/
+@[reducible]
+def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope :
+  up_core.wire.WireEnvelope envelope.E2eEnvelope := {
+  header_len := envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.header_len
+  trailer_len := envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.trailer_len
+  «seal» := envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.seal
+  verify := envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.verify
+}
+
+/-- [up_wire_e2e::profile1::STAMP_END]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 24:0-24:28 -/
+@[global_simps, irreducible] def profile1.STAMP_END : Std.Usize := 24#usize
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::FrameKind}::clone]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 28:15-28:20
+    Visibility: public -/
+def profile1.FrameKind.Insts.CoreCloneClone.clone
+  (self : profile1.FrameKind) : Result profile1.FrameKind := do
+  ok self
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::FrameKind}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 28:15-28:20 -/
+@[reducible]
+def profile1.FrameKind.Insts.CoreCloneClone : core.clone.Clone
+  profile1.FrameKind := {
+  clone := profile1.FrameKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::FrameKind}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 28:9-28:13 -/
+@[reducible]
+def profile1.FrameKind.Insts.CoreMarkerCopy : core.marker.Copy
+  profile1.FrameKind := {
+  cloneInst := profile1.FrameKind.Insts.CoreCloneClone
+}
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::OriginKind}::clone]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 64:15-64:20
+    Visibility: public -/
+def profile1.OriginKind.Insts.CoreCloneClone.clone
+  (self : profile1.OriginKind) : Result profile1.OriginKind := do
+  ok self
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::OriginKind}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 64:15-64:20 -/
+@[reducible]
+def profile1.OriginKind.Insts.CoreCloneClone : core.clone.Clone
+  profile1.OriginKind := {
+  clone := profile1.OriginKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::OriginKind}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 64:9-64:13 -/
+@[reducible]
+def profile1.OriginKind.Insts.CoreMarkerCopy : core.marker.Copy
+  profile1.OriginKind := {
+  cloneInst := profile1.OriginKind.Insts.CoreCloneClone
+}
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eError}::clone]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 86:15-86:20
+    Visibility: public -/
+def profile1.E2eError.Insts.CoreCloneClone.clone
+  (self : profile1.E2eError) : Result profile1.E2eError := do
+  ok self
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eError}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 86:15-86:20 -/
+@[reducible]
+def profile1.E2eError.Insts.CoreCloneClone : core.clone.Clone profile1.E2eError
+  := {
+  clone := profile1.E2eError.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::E2eError}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 86:9-86:13 -/
+@[reducible]
+def profile1.E2eError.Insts.CoreMarkerCopy : core.marker.Copy profile1.E2eError
+  := {
+  cloneInst := profile1.E2eError.Insts.CoreCloneClone
+}
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::ProtectedHeader}::clone]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 136:15-136:20
+    Visibility: public -/
+def profile1.ProtectedHeader.Insts.CoreCloneClone.clone
+  (self : profile1.ProtectedHeader) : Result profile1.ProtectedHeader := do
+  ok self
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::ProtectedHeader}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 136:15-136:20 -/
+@[reducible]
+def profile1.ProtectedHeader.Insts.CoreCloneClone : core.clone.Clone
+  profile1.ProtectedHeader := {
+  clone := profile1.ProtectedHeader.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::ProtectedHeader}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 136:9-136:13 -/
+@[reducible]
+def profile1.ProtectedHeader.Insts.CoreMarkerCopy : core.marker.Copy
+  profile1.ProtectedHeader := {
+  cloneInst := profile1.ProtectedHeader.Insts.CoreCloneClone
+}
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::frame_kind]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 146:4-148:5
+    Visibility: public -/
+def profile1.ProtectedHeader.impl.frame_kind
+  (self : profile1.ProtectedHeader) : Result profile1.FrameKind := do
+  ok self.header_kind
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::byte_len]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 153:4-155:5
+    Visibility: public -/
+def profile1.ProtectedHeader.impl.byte_len
+  (self : profile1.ProtectedHeader) : Result Std.Usize := do
+  profile1.FrameKind.impl.header_size self.header_kind
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::data_id]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 169:4-171:5
+    Visibility: public -/
+def profile1.ProtectedHeader.impl.data_id
+  (self : profile1.ProtectedHeader) : Result data_id.DataId := do
+  let s ← lift (Array.to_slice self.raw_octets)
+  profile1.read_data_id s 0#usize
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::declared_extent]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 176:4-178:5
+    Visibility: public -/
+def profile1.ProtectedHeader.impl.declared_extent
+  (self : profile1.ProtectedHeader) : Result Std.U32 := do
+  let s ← lift (Array.to_slice self.raw_octets)
+  let i ← checksum.read_big_endian_field s 4#usize 4#usize
+  checksum.u128_low_u32 i
+
+/-- [up_wire_e2e::profile1::read_stamp]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 335:0-345:1 -/
+def profile1.read_stamp
+  (frame : Slice Std.U8) : Result stamp.SequenceStamp := do
+  let i ← checksum.read_big_endian_field frame 8#usize 6#usize
+  let i1 ← checksum.u128_low_u64 i
+  let i2 ← checksum.read_big_endian_field frame 14#usize 10#usize
+  ok { counter := { raw := i1 }, incarnation := { raw := i2 } }
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::stamp]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 182:4-184:5
+    Visibility: public -/
+def profile1.ProtectedHeader.impl.stamp
+  (self : profile1.ProtectedHeader) : Result stamp.SequenceStamp := do
+  let s ← lift (Array.to_slice self.raw_octets)
+  profile1.read_stamp s
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::ProtectedHeader}::stored_crc]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 189:4-191:5
+    Visibility: public -/
+def profile1.ProtectedHeader.impl.stored_crc
+  (self : profile1.ProtectedHeader) : Result Std.U64 := do
+  let s ← lift (Array.to_slice self.raw_octets)
+  profile1.read_crc self.header_kind s
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::VerifiedPayload<'a>}::clone]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 217:15-217:20
+    Visibility: public -/
+def profile1.VerifiedPayload.Insts.CoreCloneClone.clone
+  (self : profile1.VerifiedPayload) : Result profile1.VerifiedPayload := do
+  ok self
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::VerifiedPayload<'a>}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 217:15-217:20 -/
+@[reducible]
+def profile1.VerifiedPayload.Insts.CoreCloneClone : core.clone.Clone
+  profile1.VerifiedPayload := {
+  clone := profile1.VerifiedPayload.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::VerifiedPayload<'a>}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 217:9-217:13 -/
+@[reducible]
+def profile1.VerifiedPayload.Insts.CoreMarkerCopy : core.marker.Copy
+  profile1.VerifiedPayload := {
+  cloneInst := profile1.VerifiedPayload.Insts.CoreCloneClone
+}
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::frame_kind]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 238:4-240:5
+    Visibility: public -/
+def profile1.VerifiedPayload.impl.frame_kind
+  (self : profile1.VerifiedPayload) : Result profile1.FrameKind := do
+  ok self.header_kind
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::data_id]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 244:4-246:5
+    Visibility: public -/
+def profile1.VerifiedPayload.impl.data_id
+  (self : profile1.VerifiedPayload) : Result data_id.DataId := do
+  profile1.read_data_id self.frame_octets 0#usize
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::stamp]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 250:4-252:5
+    Visibility: public -/
+def profile1.VerifiedPayload.impl.stamp
+  (self : profile1.VerifiedPayload) : Result stamp.SequenceStamp := do
+  profile1.read_stamp self.frame_octets
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::reply_outcome]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 256:4-265:5
+    Visibility: public -/
+def profile1.VerifiedPayload.impl.reply_outcome
+  (self : profile1.VerifiedPayload) :
+  Result (Option response.ReplyOutcome)
+  := do
+  match self.header_kind with
+  | profile1.FrameKind.Topic => ok none
+  | profile1.FrameKind.Request => ok none
+  | profile1.FrameKind.Response =>
+    let rf ← profile1.read_response_fields self.frame_octets
+    let r ← response.ResponseFields.impl.decode rf
+    match r with
+    | core.result.Result.Ok outcome => ok (some outcome)
+    | core.result.Result.Err _ => ok none
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedPayload<'a>}::check_echo]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 274:4-294:5
+    Visibility: public -/
+def profile1.VerifiedPayload.impl.check_echo
+  (self : profile1.VerifiedPayload) (expectation : response.ReplyExpectation) :
+  Result (core.result.Result Unit response.EchoError)
+  := do
+  match self.header_kind with
+  | profile1.FrameKind.Topic =>
+    ok (core.result.Result.Err response.EchoError.NotAResponse)
+  | profile1.FrameKind.Request =>
+    ok (core.result.Result.Err response.EchoError.NotAResponse)
+  | profile1.FrameKind.Response =>
+    let di ← profile1.read_data_id self.frame_octets 24#usize
+    if di.raw != expectation.client_id.raw
+    then ok (core.result.Result.Err response.EchoError.ClientMismatch)
+    else
+      let observed ← profile1.read_stamp self.frame_octets
+      if observed.counter.raw != expectation.sent_stamp.counter.raw
+      then ok (core.result.Result.Err response.EchoError.StampMismatch)
+      else
+        if observed.incarnation.raw != expectation.sent_stamp.incarnation.raw
+        then ok (core.result.Result.Err response.EchoError.StampMismatch)
+        else
+          let rf ← profile1.read_response_fields self.frame_octets
+          let i ← response.u16_to_i32 rf.status
+          let i1 ←
+            up_core.status.UStatusCode.impl.raw_code
+              expectation.outer_commstatus
+          if i != i1
+          then ok (core.result.Result.Err response.EchoError.StatusMismatch)
+          else ok (core.result.Result.Ok ())
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::CoveredFrame<'a>}::clone]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 301:15-301:20
+    Visibility: public -/
+def profile1.CoveredFrame.Insts.CoreCloneClone.clone
+  (self : profile1.CoveredFrame) : Result profile1.CoveredFrame := do
+  ok self
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::CoveredFrame<'a>}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 301:15-301:20 -/
+@[reducible]
+def profile1.CoveredFrame.Insts.CoreCloneClone : core.clone.Clone
+  profile1.CoveredFrame := {
+  clone := profile1.CoveredFrame.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::CoveredFrame<'a>}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 301:9-301:13 -/
+@[reducible]
+def profile1.CoveredFrame.Insts.CoreMarkerCopy : core.marker.Copy
+  profile1.CoveredFrame := {
+  cloneInst := profile1.CoveredFrame.Insts.CoreCloneClone
+}
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eProfile1}::clone]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 312:15-312:20
+    Visibility: public -/
+def profile1.E2eProfile1.Insts.CoreCloneClone.clone
+  (self : profile1.E2eProfile1) : Result profile1.E2eProfile1 := do
+  ok self
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::E2eProfile1}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 312:15-312:20 -/
+@[reducible]
+def profile1.E2eProfile1.Insts.CoreCloneClone : core.clone.Clone
+  profile1.E2eProfile1 := {
+  clone := profile1.E2eProfile1.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::marker::Copy for up_wire_e2e::profile1::E2eProfile1}]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 312:9-312:13 -/
+@[reducible]
+def profile1.E2eProfile1.Insts.CoreMarkerCopy : core.marker.Copy
+  profile1.E2eProfile1 := {
+  cloneInst := profile1.E2eProfile1.Insts.CoreCloneClone
+}
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::stored_crc]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 427:4-432:5
+    Visibility: public -/
+def profile1.E2eProfile1.impl.stored_crc
+  (kind : profile1.FrameKind) (frame : Slice Std.U8) :
+  Result (Option Std.U64)
+  := do
+  let i := Slice.len frame
+  let i1 ← profile1.FrameKind.impl.header_size kind
+  if i < i1
+  then ok none
+  else let i2 ← profile1.read_crc kind frame
+       ok (some i2)
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::extract_stamp]:
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 447:4-452:5
+    Visibility: public -/
+def profile1.E2eProfile1.impl.extract_stamp
+  (frame : Slice Std.U8) : Result (Option stamp.SequenceStamp) := do
+  let i := Slice.len frame
+  if i < profile1.STAMP_END
+  then ok none
+  else let ss ← profile1.read_stamp frame
+       ok (some ss)
 
 /-- [up_wire_e2e::replay::WINDOW_WIDTH]
     Source: 'crates/up-wire-e2e/src/replay.rs', lines 14:0-14:33
@@ -2825,7 +3473,7 @@ def replay.ReplayWindow.impl.is_seen
   (self : replay.ReplayWindow) (offset : Std.U64) : Result Bool := do
   if offset < replay.WINDOW_WIDTH
   then
-    let i ← lift (UScalar.cast .U32 offset)
+    let i ← checksum.u64_low_u32 offset
     let i1 ← lift (core.num.U64.wrapping_shr self.arrival_mask i)
     let i2 ← lift (i1 &&& 1#u64)
     ok (i2 = 1#u64)
@@ -2843,7 +3491,7 @@ def replay.ReplayWindow.impl.slide
     if distance >= replay.WINDOW_WIDTH
     then ok { self with high_water := counter, arrival_mask := 1#u64 }
     else
-      let i ← lift (UScalar.cast .U32 distance)
+      let i ← checksum.u64_low_u32 distance
       let i1 ← lift (core.num.U64.wrapping_shl self.arrival_mask i)
       let i2 ← lift (i1 ||| 1#u64)
       ok { self with high_water := counter, arrival_mask := i2 }
@@ -2862,7 +3510,7 @@ def replay.ReplayWindow.impl.mark
       let offset ← lift (core.num.U64.saturating_sub self.high_water counter)
       if offset < replay.WINDOW_WIDTH
       then
-        let i ← lift (UScalar.cast .U32 offset)
+        let i ← checksum.u64_low_u32 offset
         let i1 ← lift (core.num.U64.wrapping_shl 1#u64 i)
         let i2 ← lift (self.arrival_mask ||| i1)
         ok { self with arrival_mask := i2 }
@@ -2871,42 +3519,42 @@ def replay.ReplayWindow.impl.mark
   else ok self
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::evicted]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 255:8-263:9
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 255:8-264:9
     Visibility: public -/
 @[rust_loop_body]
 def replay.ReplayWindow.impl.evicted_loop.body
   (i : Std.U64) (distance : Std.U64) (span : Std.U64) (count : Std.U64)
-  (idx : Std.U64) :
-  Result (ControlFlow (Std.U64 × Std.U64) Std.U64)
+  (idx : Std.U32) :
+  Result (ControlFlow (Std.U64 × Std.U32) Std.U64)
   := do
-  if idx < replay.WINDOW_WIDTH
+  if idx < 64#u32
   then
-    let i1 ← lift (core.num.U64.saturating_sub replay.WINDOW_WIDTH idx)
+    let idx64 ← checksum.u32_to_u64 idx
+    let i1 ← lift (core.num.U64.saturating_sub replay.WINDOW_WIDTH idx64)
     let count1 ←
       if i1 <= distance
       then
-        if idx <= span
+        if idx64 <= span
         then
           do
-          let i2 ← lift (UScalar.cast .U32 idx)
-          let i3 ← lift (core.num.U64.wrapping_shr i i2)
-          let i4 ← lift (i3 &&& 1#u64)
-          if i4 = 0#u64
+          let i2 ← lift (core.num.U64.wrapping_shr i idx)
+          let i3 ← lift (i2 &&& 1#u64)
+          if i3 = 0#u64
           then ok (core.num.U64.saturating_add count 1#u64)
           else ok count
         else ok count
       else ok count
-    let idx1 ← lift (core.num.U64.saturating_add idx 1#u64)
+    let idx1 ← lift (core.num.U32.saturating_add idx 1#u32)
     ok (cont (count1, idx1))
   else ok (done count)
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::evicted]: loop 0:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 255:8-263:9
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 255:8-264:9
     Visibility: public -/
 @[rust_loop]
 def replay.ReplayWindow.impl.evicted_loop
   (i : Std.U64) (distance : Std.U64) (span : Std.U64) (count : Std.U64)
-  (idx : Std.U64) :
+  (idx : Std.U32) :
   Result Std.U64
   := do
   loop
@@ -2915,7 +3563,7 @@ def replay.ReplayWindow.impl.evicted_loop
     (count, idx)
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::evicted]:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 248:4-265:5
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 248:4-266:5
     Visibility: public -/
 def replay.ReplayWindow.impl.evicted
   (self : replay.ReplayWindow) (distance : Std.U64) : Result Std.U64 := do
@@ -2925,10 +3573,10 @@ def replay.ReplayWindow.impl.evicted
     let span ←
       lift (core.num.U64.saturating_sub self.high_water self.epoch_floor)
     replay.ReplayWindow.impl.evicted_loop self.arrival_mask distance span 0#u64
-      0#u64
+      0#u32
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::judge]:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 294:4-330:5
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 295:4-331:5
     Visibility: public -/
 def replay.ReplayWindow.impl.judge
   (self : replay.ReplayWindow) (route : replay.ReplayRoute)
@@ -2967,7 +3615,7 @@ def replay.ReplayWindow.impl.judge
             ok (core.result.Result.Ok { lost := 0#u64, gap := false }, self1)
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::admit]:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 344:4-366:5
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 345:4-367:5
     Visibility: public -/
 def replay.ReplayWindow.impl.admit
   (self : replay.ReplayWindow) (slot : replay.SlotExpectation)
@@ -2999,7 +3647,7 @@ def replay.ReplayWindow.impl.admit
     ok (core.result.Result.Err (replay.AdmitError.Frame error), self)
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::is_missing]:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 370:4-375:5
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 371:4-376:5
     Visibility: public -/
 def replay.ReplayWindow.impl.is_missing
   (self : replay.ReplayWindow) (counter : stamp.SequenceCounter) :
@@ -3021,14 +3669,14 @@ def replay.ReplayWindow.impl.is_missing
   else ok false
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::pending_holes]:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 379:4-381:5
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 380:4-382:5
     Visibility: public -/
 def replay.ReplayWindow.impl.pending_holes
   (self : replay.ReplayWindow) : Result Std.U64 := do
   replay.ReplayWindow.impl.evicted self replay.WINDOW_WIDTH
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::apply_history]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 388:8-391:9
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 389:8-392:9
     Visibility: public -/
 @[rust_loop_body]
 def replay.ReplayWindow.impl.apply_history_loop.body
@@ -3047,7 +3695,7 @@ def replay.ReplayWindow.impl.apply_history_loop.body
     ok (cont (idx1, self1))
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::apply_history]: loop 0:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 388:8-391:9
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 389:8-392:9
     Visibility: public -/
 @[rust_loop]
 def replay.ReplayWindow.impl.apply_history_loop
@@ -3061,7 +3709,7 @@ def replay.ReplayWindow.impl.apply_history_loop
     (idx, self)
 
 /-- [up_wire_e2e::replay::{up_wire_e2e::replay::ReplayWindow}::apply_history]:
-    Source: 'crates/up-wire-e2e/src/replay.rs', lines 386:4-392:5
+    Source: 'crates/up-wire-e2e/src/replay.rs', lines 387:4-393:5
     Visibility: public -/
 @[reducible]
 def replay.ReplayWindow.impl.apply_history
@@ -3072,14 +3720,14 @@ def replay.ReplayWindow.impl.apply_history
   replay.ReplayWindow.impl.apply_history_loop 0#usize self route counters
 
 /-- [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::RefusalKind}::clone]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 17:15-17:20
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 46:15-46:20
     Visibility: public -/
 def response.RefusalKind.Insts.CoreCloneClone.clone
   (self : response.RefusalKind) : Result response.RefusalKind := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::RefusalKind}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 17:15-17:20 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 46:15-46:20 -/
 @[reducible]
 def response.RefusalKind.Insts.CoreCloneClone : core.clone.Clone
   response.RefusalKind := {
@@ -3087,7 +3735,7 @@ def response.RefusalKind.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::marker::Copy for up_wire_e2e::response::RefusalKind}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 17:9-17:13 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 46:9-46:13 -/
 @[reducible]
 def response.RefusalKind.Insts.CoreMarkerCopy : core.marker.Copy
   response.RefusalKind := {
@@ -3095,14 +3743,14 @@ def response.RefusalKind.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ReplyOutcome}::clone]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 77:15-77:20
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 106:15-106:20
     Visibility: public -/
 def response.ReplyOutcome.Insts.CoreCloneClone.clone
   (self : response.ReplyOutcome) : Result response.ReplyOutcome := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ReplyOutcome}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 77:15-77:20 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 106:15-106:20 -/
 @[reducible]
 def response.ReplyOutcome.Insts.CoreCloneClone : core.clone.Clone
   response.ReplyOutcome := {
@@ -3110,7 +3758,7 @@ def response.ReplyOutcome.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::marker::Copy for up_wire_e2e::response::ReplyOutcome}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 77:9-77:13 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 106:9-106:13 -/
 @[reducible]
 def response.ReplyOutcome.Insts.CoreMarkerCopy : core.marker.Copy
   response.ReplyOutcome := {
@@ -3118,14 +3766,14 @@ def response.ReplyOutcome.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ResponseFields}::clone]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 122:15-122:20
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 151:15-151:20
     Visibility: public -/
 def response.ResponseFields.Insts.CoreCloneClone.clone
   (self : response.ResponseFields) : Result response.ResponseFields := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ResponseFields}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 122:15-122:20 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 151:15-151:20 -/
 @[reducible]
 def response.ResponseFields.Insts.CoreCloneClone : core.clone.Clone
   response.ResponseFields := {
@@ -3133,7 +3781,7 @@ def response.ResponseFields.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::marker::Copy for up_wire_e2e::response::ResponseFields}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 122:9-122:13 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 151:9-151:13 -/
 @[reducible]
 def response.ResponseFields.Insts.CoreMarkerCopy : core.marker.Copy
   response.ResponseFields := {
@@ -3141,14 +3789,14 @@ def response.ResponseFields.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ReplyExpectation}::clone]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 196:15-196:20
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 225:15-225:20
     Visibility: public -/
 def response.ReplyExpectation.Insts.CoreCloneClone.clone
   (self : response.ReplyExpectation) : Result response.ReplyExpectation := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ReplyExpectation}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 196:15-196:20 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 225:15-225:20 -/
 @[reducible]
 def response.ReplyExpectation.Insts.CoreCloneClone : core.clone.Clone
   response.ReplyExpectation := {
@@ -3156,7 +3804,7 @@ def response.ReplyExpectation.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::marker::Copy for up_wire_e2e::response::ReplyExpectation}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 196:9-196:13 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 225:9-225:13 -/
 @[reducible]
 def response.ReplyExpectation.Insts.CoreMarkerCopy : core.marker.Copy
   response.ReplyExpectation := {
@@ -3164,14 +3812,14 @@ def response.ReplyExpectation.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ReplyDescriptor}::clone]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 209:15-209:20
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 238:15-238:20
     Visibility: public -/
 def response.ReplyDescriptor.Insts.CoreCloneClone.clone
   (self : response.ReplyDescriptor) : Result response.ReplyDescriptor := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::ReplyDescriptor}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 209:15-209:20 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 238:15-238:20 -/
 @[reducible]
 def response.ReplyDescriptor.Insts.CoreCloneClone : core.clone.Clone
   response.ReplyDescriptor := {
@@ -3179,7 +3827,7 @@ def response.ReplyDescriptor.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::marker::Copy for up_wire_e2e::response::ReplyDescriptor}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 209:9-209:13 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 238:9-238:13 -/
 @[reducible]
 def response.ReplyDescriptor.Insts.CoreMarkerCopy : core.marker.Copy
   response.ReplyDescriptor := {
@@ -3187,14 +3835,14 @@ def response.ReplyDescriptor.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::EchoError}::clone]:
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 224:15-224:20
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 253:15-253:20
     Visibility: public -/
 def response.EchoError.Insts.CoreCloneClone.clone
   (self : response.EchoError) : Result response.EchoError := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::clone::Clone for up_wire_e2e::response::EchoError}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 224:15-224:20 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 253:15-253:20 -/
 @[reducible]
 def response.EchoError.Insts.CoreCloneClone : core.clone.Clone
   response.EchoError := {
@@ -3202,7 +3850,7 @@ def response.EchoError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::response::{impl core::marker::Copy for up_wire_e2e::response::EchoError}]
-    Source: 'crates/up-wire-e2e/src/response.rs', lines 224:9-224:13 -/
+    Source: 'crates/up-wire-e2e/src/response.rs', lines 253:9-253:13 -/
 @[reducible]
 def response.EchoError.Insts.CoreMarkerCopy : core.marker.Copy
   response.EchoError := {
@@ -3338,34 +3986,49 @@ def stamp.Incarnation.impl.new
   else ok (core.result.Result.Err profile1.E2eError.IncarnationOutOfRange)
 
 /-- [up_wire_e2e::stamp::{up_wire_e2e::stamp::Incarnation}::from_start]:
-    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 115:4-119:5
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 115:4-121:5
     Visibility: public -/
 def stamp.Incarnation.impl.from_start
   (start : stamp.StartMillis) (entropy : Std.U32) :
   Result stamp.Incarnation
   := do
-  let i ← lift (UScalar.cast .U128 start.raw)
-  let i1 ← i <<< 32#i32
-  let i2 ← lift (UScalar.cast .U128 entropy)
-  let i3 ← lift (i1 ||| i2)
-  ok { raw := i3 }
+  let a ← lift (core.num.U64.to_be_bytes start.raw)
+  let s0 ← Array.index_usize a 0#usize
+  let s1 ← Array.index_usize a 1#usize
+  let s2 ← Array.index_usize a 2#usize
+  let s3 ← Array.index_usize a 3#usize
+  let s4 ← Array.index_usize a 4#usize
+  let s5 ← Array.index_usize a 5#usize
+  let s6 ← Array.index_usize a 6#usize
+  let s7 ← Array.index_usize a 7#usize
+  let a1 ← lift (core.num.U32.to_be_bytes entropy)
+  let e0 ← Array.index_usize a1 0#usize
+  let e1 ← Array.index_usize a1 1#usize
+  let e2 ← Array.index_usize a1 2#usize
+  let e3 ← Array.index_usize a1 3#usize
+  let i ←
+    lift (core.num.U128.from_be_bytes
+      (Array.make 16#usize [
+        0#u8, 0#u8, 0#u8, 0#u8, s0, s1, s2, s3, s4, s5, s6, s7, e0, e1, e2, e3
+        ]))
+  ok { raw := i }
 
 /-- [up_wire_e2e::stamp::{up_wire_e2e::stamp::Incarnation}::get]:
-    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 123:4-125:5
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 125:4-127:5
     Visibility: public -/
 def stamp.Incarnation.impl.get
   (self : stamp.Incarnation) : Result Std.U128 := do
   ok self.raw
 
 /-- [up_wire_e2e::stamp::{impl core::clone::Clone for up_wire_e2e::stamp::SequenceStamp}::clone]:
-    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 132:15-132:20
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 134:15-134:20
     Visibility: public -/
 def stamp.SequenceStamp.Insts.CoreCloneClone.clone
   (self : stamp.SequenceStamp) : Result stamp.SequenceStamp := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::stamp::{impl core::clone::Clone for up_wire_e2e::stamp::SequenceStamp}]
-    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 132:15-132:20 -/
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 134:15-134:20 -/
 @[reducible]
 def stamp.SequenceStamp.Insts.CoreCloneClone : core.clone.Clone
   stamp.SequenceStamp := {
@@ -3373,7 +4036,7 @@ def stamp.SequenceStamp.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::stamp::{impl core::marker::Copy for up_wire_e2e::stamp::SequenceStamp}]
-    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 132:9-132:13 -/
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 134:9-134:13 -/
 @[reducible]
 def stamp.SequenceStamp.Insts.CoreMarkerCopy : core.marker.Copy
   stamp.SequenceStamp := {
@@ -3381,7 +4044,7 @@ def stamp.SequenceStamp.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::stamp::{up_wire_e2e::stamp::SequenceStamp}::new]:
-    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 143:4-148:5
+    Source: 'crates/up-wire-e2e/src/stamp.rs', lines 145:4-150:5
     Visibility: public -/
 def stamp.SequenceStamp.impl.new
   (counter : stamp.SequenceCounter) (incarnation : stamp.Incarnation) :

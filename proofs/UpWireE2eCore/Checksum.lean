@@ -60,10 +60,15 @@ theorem crc_feed_loop_spec (k : Nat) (x n : U64) (hk : n.val = k) :
 theorem crc_feed_byte_spec (x : U64) (b : U8) :
     checksum.Crc64Xz.impl.feed_byte x b ⦃ y => y.bv = E2E.feed x.bv b.bv ⦄ := by
   unfold checksum.Crc64Xz.impl.feed_byte
+  step as ⟨u, hu⟩
   simp only [lift, bind_ok]
   apply WP.spec_mono (crc_feed_loop_spec 8 _ _ rfl)
   intro y hy
-  simpa [E2E.feed, UScalar.cast_bv_eq] using hy
+  have hbv : u.bv = b.bv.setWidth 64 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_setWidth, UScalar.bv_toNat, UScalar.bv_toNat, hu,
+      Nat.mod_eq_of_lt (lt_of_lt_of_le b.hBounds (by decide))]
+  simpa [E2E.feed, hbv] using hy
 
 theorem crc_update_loop_spec (bs : Slice U8) :
     ∀ (k : Nat) (i : Usize) (x : U64), bs.val.length - i.val = k →

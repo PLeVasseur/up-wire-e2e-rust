@@ -14,9 +14,6 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E
 
 namespace UpWireE2eCore
-set_option linter.unreachableTactic false
-set_option linter.unusedTactic false
-set_option linter.unnecessarySimpa false
 
 def specInitial : _root_.Array UInt32 :=
   #[0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
@@ -190,14 +187,13 @@ theorem sha256_word_at_spec (block : Slice U8) (off : Usize) :
     checksum.sha256_word_at block off ⦃ r => toU r = (readBE (((oct block).drop off.val).take 4)).toUInt32 ⦄ := by
   unfold checksum.sha256_word_at
   step as ⟨x, hx⟩
+  step as ⟨y, hy⟩
   have hlt := readBE_take4_lt ((oct block).drop off.val)
   apply UInt32.eq_of_toBitVec_eq
   apply BitVec.eq_of_toNat_eq
-  have h1 : (UScalar.cast UScalarTy.U32 x).val = x.val := by
-    rw [UScalar.cast_val_mod_pow_of_inBounds_eq]; rw [hx]; simpa [E2E.field] using hlt
-  have h2 : (UScalar.cast UScalarTy.U32 x).bv.toNat = (UScalar.cast UScalarTy.U32 x).val := rfl
-  change (UScalar.cast UScalarTy.U32 x).bv.toNat = _
-  rw [h2, h1, hx]
+  have h2 : y.bv.toNat = y.val := rfl
+  change y.bv.toNat = _
+  rw [h2, hy, hx, Nat.mod_eq_of_lt (by simpa [E2E.field] using hlt)]
   simp [E2E.field, Nat.toUInt32]
   omega
 
@@ -215,7 +211,7 @@ theorem schedW_ge (blk : Bytes) (i : Nat) :
     schedW blk (i + 16) = schedW blk i + sig0 (schedW blk (i + 1)) + schedW blk (i + 9) +
       sig1 (schedW blk (i + 14)) := by
   rw [schedW]; simp only [show ¬ (i + 16 < 16) by omega, ↓reduceIte]
-  congr 2 <;> congr 1 <;> omega
+  congr 2
 
 def roundF (W : Nat → UInt32) (v : _root_.Array UInt32) (i : Nat) : _root_.Array UInt32 :=
   let a := v[0]!
@@ -691,7 +687,71 @@ def specFinal (H : _root_.Array UInt32) (t : Bytes) (b : Nat) : _root_.Array UIn
 
 def digestOf (h : _root_.Array UInt32) : Bytes := h.toList.flatMap (fun x => writeBE 4 x.toNat)
 
-set_option maxHeartbeats 1000000 in
+private theorem sha256_pack_words_spec (final_state : Array U32 8#usize) :
+    (do
+      let w0 ← Array.index_usize final_state 0#usize
+      let w1 ← Array.index_usize final_state 1#usize
+      let w2 ← Array.index_usize final_state 2#usize
+      let w3 ← Array.index_usize final_state 3#usize
+      let w4 ← Array.index_usize final_state 4#usize
+      let w5 ← Array.index_usize final_state 5#usize
+      let w6 ← Array.index_usize final_state 6#usize
+      let w7 ← Array.index_usize final_state 7#usize
+      let a ← checksum.encode_u32_big_endian w0
+      let a0 ← Array.index_usize a 0#usize
+      let a1 ← Array.index_usize a 1#usize
+      let a2 ← Array.index_usize a 2#usize
+      let a3 ← Array.index_usize a 3#usize
+      let a4 ← checksum.encode_u32_big_endian w1
+      let b0 ← Array.index_usize a4 0#usize
+      let b1 ← Array.index_usize a4 1#usize
+      let b2 ← Array.index_usize a4 2#usize
+      let b3 ← Array.index_usize a4 3#usize
+      let a5 ← checksum.encode_u32_big_endian w2
+      let c0 ← Array.index_usize a5 0#usize
+      let c1 ← Array.index_usize a5 1#usize
+      let c2 ← Array.index_usize a5 2#usize
+      let c3 ← Array.index_usize a5 3#usize
+      let a6 ← checksum.encode_u32_big_endian w3
+      let d0 ← Array.index_usize a6 0#usize
+      let d1 ← Array.index_usize a6 1#usize
+      let d2 ← Array.index_usize a6 2#usize
+      let d3 ← Array.index_usize a6 3#usize
+      let a7 ← checksum.encode_u32_big_endian w4
+      let e0 ← Array.index_usize a7 0#usize
+      let e1 ← Array.index_usize a7 1#usize
+      let e2 ← Array.index_usize a7 2#usize
+      let e3 ← Array.index_usize a7 3#usize
+      let a8 ← checksum.encode_u32_big_endian w5
+      let f0 ← Array.index_usize a8 0#usize
+      let f1 ← Array.index_usize a8 1#usize
+      let f2 ← Array.index_usize a8 2#usize
+      let f3 ← Array.index_usize a8 3#usize
+      let a9 ← checksum.encode_u32_big_endian w6
+      let g0 ← Array.index_usize a9 0#usize
+      let g1 ← Array.index_usize a9 1#usize
+      let g2 ← Array.index_usize a9 2#usize
+      let g3 ← Array.index_usize a9 3#usize
+      let a10 ← checksum.encode_u32_big_endian w7
+      let h0 ← Array.index_usize a10 0#usize
+      let h1 ← Array.index_usize a10 1#usize
+      let h2 ← Array.index_usize a10 2#usize
+      let h3 ← Array.index_usize a10 3#usize
+      ok
+        (Array.make 32#usize [
+          a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, e0, e1,
+          e2, e3, f0, f1, f2, f3, g0, g1, g2, g3, h0, h1, h2, h3
+          ]) : Result (Array U8 32#usize))
+      ⦃ r => octA r = digestOf (hsA final_state) ⦄ := by
+  step*
+  have heta := list_eta8 final_state.val (by simp)
+  simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil, digestOf, hsA]
+  subst_vars
+  simp only [get_bv_of a _ a_post, get_bv_of a4 _ a4_post, get_bv_of a5 _ a5_post, get_bv_of a6 _ a6_post,
+    get_bv_of a7 _ a7_post, get_bv_of a8 _ a8_post, get_bv_of a9 _ a9_post, get_bv_of a10 _ a10_post]
+  conv_rhs => rw [heta]
+  simp [writeBE_4]
+
 @[step]
 theorem sha256_finish_spec (hs : Array U32 8#usize) (tail : Slice U8) (bits : U64) :
     checksum.sha256_finish hs tail bits ⦃ r => octA r = digestOf (specFinal (hsA hs) (oct tail) bits.val) ⦄ := by
@@ -702,35 +762,20 @@ theorem sha256_finish_spec (hs : Array U32 8#usize) (tail : Slice U8) (bits : U6
   rw [oct_to_slice, hlast] at hhs1
   simp only [List.drop_zero] at hhs1
   have htl : (oct tail).length = tail.val.length := by simp [oct]
-  by_cases c : tail.len ≥ 56#usize
-  · have c' : 56 ≤ tail.val.length := by scalar_tac
-    simp only [c, ↓reduceIte]
-    step with sha256_compress_at_spec hs1 (Array.to_slice last) 64#usize (by simp [Array.to_slice]) as ⟨hs2, hhs2⟩
-    rw [oct_to_slice, hlast, hhs1] at hhs2
-    have hfin : specFinal (hsA hs) (oct tail) bits.val = hsA hs2 := by
+  have hbranch : (if tail.len ≥ 56#usize then
+      checksum.sha256_compress_at hs1 (Array.to_slice last) 64#usize
+    else ok hs1) ⦃ fs => hsA fs = specFinal (hsA hs) (oct tail) bits.val ⦄ := by
+    by_cases c : tail.len ≥ 56#usize
+    · have c' : 56 ≤ tail.val.length := by scalar_tac
+      simp only [c, ↓reduceIte]
+      step with sha256_compress_at_spec hs1 (Array.to_slice last) 64#usize (by simp [Array.to_slice]) as ⟨hs2, hhs2⟩
+      rw [oct_to_slice, hlast, hhs1] at hhs2
       simp only [specFinal, htl, c', ↓reduceIte, hhs2]
-    rw [hfin]
-    step*
-    have heta := list_eta8 hs2.val (by simp)
-    simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil, digestOf, hsA]
-    subst_vars
-    simp only [get_bv_of a _ a_post, get_bv_of a4 _ a4_post, get_bv_of a5 _ a5_post, get_bv_of a6 _ a6_post,
-      get_bv_of a7 _ a7_post, get_bv_of a8 _ a8_post, get_bv_of a9 _ a9_post, get_bv_of a10 _ a10_post]
-    conv_rhs => rw [heta]
-    simp [writeBE_4]
-  · have c' : ¬ 56 ≤ tail.val.length := by scalar_tac
-    simp only [c, ↓reduceIte]
-    have hfin : specFinal (hsA hs) (oct tail) bits.val = hsA hs1 := by
-      simp only [specFinal, htl, c', ↓reduceIte, hhs1]
-    rw [hfin]
-    step*
-    have heta := list_eta8 hs1.val (by simp)
-    simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil, digestOf, hsA]
-    subst_vars
-    simp only [get_bv_of a _ a_post, get_bv_of a4 _ a4_post, get_bv_of a5 _ a5_post, get_bv_of a6 _ a6_post,
-      get_bv_of a7 _ a7_post, get_bv_of a8 _ a8_post, get_bv_of a9 _ a9_post, get_bv_of a10 _ a10_post]
-    conv_rhs => rw [heta]
-    simp [writeBE_4]
+    · have c' : ¬ 56 ≤ tail.val.length := by scalar_tac
+      simp only [c, ↓reduceIte, WP.spec_ok, specFinal, htl, c', hhs1]
+  step with hbranch as ⟨fs, hfs⟩
+  rw [← hfs]
+  exact sha256_pack_words_spec fs
 
 theorem specSha256_decomp (m : Bytes) :
     specSha256 m = digestOf (specFinal ((List.range' 0 (m.length / 64)).foldl (blockStep m) specInitial)
@@ -792,30 +837,56 @@ theorem specSha256_decomp (m : Bytes) :
 
 @[step]
 theorem sha256_spec (bs : Slice U8) :
-    checksum.sha256 bs ⦃ r => octA r = E2E.sha256 (oct bs) ⦄ := by
+    checksum.sha256 bs ⦃ r =>
+      if bs.val.length < 2 ^ 61 then ∃ d, r = some d ∧ octA d = E2E.sha256 (oct bs)
+      else r = none ⦄ := by
   unfold checksum.sha256
   have hl : (oct bs).length = bs.val.length := by simp [oct]
   have hmax := slice_len_le_max bs
   have h6 : (6#i32).val < (System.Platform.numBits : Int) := by
     cases System.Platform.numBits_eq <;> simp [*]
-  step as ⟨full, hfull, _⟩
-  have hfv : full.val = bs.val.length / 64 := by
-    rw [hfull, Nat.shiftRight_eq_div_pow]; simp
-  step with sha256_loop_spec bs full hfv (full.val - 0) checksum.SHA256_INITIAL_WORDS 0#usize (by rfl) (by simp) as ⟨hs, hhs⟩
-  rw [H0_eq] at hhs
+  step as ⟨total64, htotal64⟩
+  have hcm := U64.checked_mul_bv_spec total64 8#u64
   simp only [lift, bind_ok]
-  step as ⟨i1, hi1, _⟩
-  have hi1v : i1.val = 64 * full.val := by
-    rw [hi1, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by scalar_tac)]; ring
-  have hle : i1.val ≤ bs.length := by simp; omega
-  simp only [core.slice.Slice.get,
-    core.slice.index.SliceIndexRangeFromUsizeSlice.get, hle, ↓reduceIte, bind_ok]
-  apply WP.spec_mono (sha256_finish_spec hs (bs.drop i1) _)
-  intro r hr
-  rw [hr, specSha256_eq, specSha256_decomp, hhs, oct_drop, hi1v, hl, hfv]
-  congr 2
-  have hc : (UScalar.cast UScalarTy.U64 bs.len).val = bs.val.length := by simp
-  rw [core.num.U64.wrapping_mul_val_eq, hc]
-  simp [U64.size_def, U64.numBits, Nat.mul_comm]
+  cases hmul : U64.checked_mul total64 8#u64 with
+  | none =>
+    rw [hmul] at hcm
+    have hge : ¬ bs.val.length < 2 ^ 61 := by
+      have h64 : U64.max = 2 ^ 64 - 1 := by simp [U64.max, U64.numBits]
+      have h8 : (8#u64).val = 8 := rfl
+      have hlen : bs.len.val = bs.val.length := by simp
+      rw [h64, htotal64, hlen, h8] at hcm
+      omega
+    simp only [WP.spec_ok, hge, ↓reduceIte]
+  | some bits =>
+    rw [hmul] at hcm
+    obtain ⟨hbound, hbits, _⟩ := hcm
+    have hlt61 : bs.val.length < 2 ^ 61 := by
+      have h64 : U64.max = 2 ^ 64 - 1 := by simp [U64.max, U64.numBits]
+      have h8 : (8#u64).val = 8 := rfl
+      have hlen : bs.len.val = bs.val.length := by simp
+      rw [h64, htotal64, hlen, h8] at hbound
+      omega
+    simp only [hlt61, ↓reduceIte]
+    step as ⟨full, hfull, _⟩
+    have hfv : full.val = bs.val.length / 64 := by
+      rw [hfull, Nat.shiftRight_eq_div_pow]; simp
+    step with sha256_loop_spec bs full hfv (full.val - 0) checksum.SHA256_INITIAL_WORDS 0#usize (by rfl) (by simp) as ⟨hs, hhs⟩
+    rw [H0_eq] at hhs
+    step as ⟨i1, hi1, _⟩
+    have hi1v : i1.val = 64 * full.val := by
+      rw [hi1, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by scalar_tac)]; ring
+    have hle : i1.val ≤ bs.length := by simp; omega
+    simp only [core.slice.Slice.get,
+      core.slice.index.SliceIndexRangeFromUsizeSlice.get, hle, ↓reduceIte, bind_ok]
+    step with sha256_finish_spec hs (bs.drop i1) bits as ⟨d, hd⟩
+    refine ⟨d, rfl, ?_⟩
+    rw [hd, specSha256_eq, specSha256_decomp, hhs, oct_drop, hi1v, hl, hfv]
+    congr 2
+    have h8 : (8#u64).val = 8 := rfl
+    have hlen : bs.len.val = bs.val.length := by simp
+    rw [hbits, htotal64, hlen, h8]
+    have : 8 * bs.val.length < 2 ^ 64 := by omega
+    rw [Nat.mod_eq_of_lt this, Nat.mul_comm]
 
 end UpWireE2eCore

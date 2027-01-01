@@ -7,16 +7,18 @@
 
 use crate::checksum::{
     encode_u16_big_endian, encode_u32_big_endian, encode_u48_big_endian, encode_u64_big_endian,
-    encode_u80_big_endian, read_big_endian_field, Crc64Xz,
+    encode_u80_big_endian, read_big_endian_field, u128_low_u16, u128_low_u32, u128_low_u64,
+    u128_low_u8, u64_low_u32, usize_to_u64, Crc64Xz,
 };
 use crate::data_id::{write_slice, DataId};
-use crate::response::{EchoError, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields};
+use crate::response::{
+    u16_to_i32, EchoError, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields,
+};
 use crate::stamp::{Incarnation, SequenceCounter, SequenceStamp};
+use up_core::UStatusCode;
 
-/// Largest outer frame extent (`u32::MAX`), widened to `u128` for the overflow check.
-///
-/// Spelled as a literal for the same reason as `checksum::U64_ALL_ONES`.
-const MAX_EXTENT: u128 = 0xffff_ffff;
+/// Largest outer frame extent (`u32::MAX`), widened to `u64` for the overflow check.
+const MAX_EXTENT: u64 = 0xffff_ffff;
 
 /// Header length that holds a complete stamp (offsets `8..24`).
 const STAMP_END: usize = 24;
@@ -106,6 +108,25 @@ pub enum E2eError {
     InvalidRefusalCode,
 }
 
+impl E2eError {
+    /// Canonical non-success [`UStatusCode`] corresponding to this Profile 1 error.
+    #[inline]
+    pub const fn to_status_code(self) -> UStatusCode {
+        match self {
+            Self::Corrupt => UStatusCode::DATA_LOSS,
+            Self::UndeclaredId => UStatusCode::PERMISSION_DENIED,
+            Self::IdentityMismatch
+            | Self::InvalidResultCode
+            | Self::InvalidStatusCode
+            | Self::InvalidRefusalCode => UStatusCode::INVALID_ARGUMENT,
+            Self::ExtentOverflow
+            | Self::CounterOutOfRange
+            | Self::StartOutOfRange
+            | Self::IncarnationOutOfRange => UStatusCode::OUT_OF_RANGE,
+        }
+    }
+}
+
 /// Sealed E2E Profile 1 wire header (`32` bytes for topics, `48` bytes for RPC frames).
 ///
 /// Constructed solely by [`E2eProfile1::protect_origin`] and [`E2eProfile1::protect_reply`].
@@ -153,7 +174,7 @@ impl ProtectedHeader {
     #[must_use]
     #[inline]
     pub fn declared_extent(&self) -> u32 {
-        read_big_endian_field(&self.raw_octets, 4, 4) as u32
+        u128_low_u32(read_big_endian_field(&self.raw_octets, 4, 4))
     }
 
     /// Extract the 48-bit counter and 80-bit incarnation stamp at offsets `8..24`.
@@ -266,7 +287,7 @@ impl<'a> VerifiedPayload<'a> {
             return Err(EchoError::StampMismatch);
         }
         let status = read_response_fields(self.frame_octets).status;
-        if status as i32 != expectation.outer_commstatus.raw_code() {
+        if u16_to_i32(status) != expectation.outer_commstatus.raw_code() {
             return Err(EchoError::StatusMismatch);
         }
         Ok(())
@@ -306,7 +327,7 @@ fn contains_data_id(declared: &[DataId], target: DataId) -> bool {
 /// Data-ID field at `offset`. The caller has checked the length.
 #[inline]
 fn read_data_id(frame: &[u8], offset: usize) -> DataId {
-    DataId::new(read_big_endian_field(frame, offset, 4) as u32)
+    DataId::new(u128_low_u32(read_big_endian_field(frame, offset, 4)))
 }
 
 /// Stamp field at offsets `8..24`. The caller has checked the length.
@@ -315,7 +336,7 @@ fn read_stamp(frame: &[u8]) -> SequenceStamp {
     // Six and ten octets always fit the checked types.
     SequenceStamp {
         counter: SequenceCounter {
-            raw: read_big_endian_field(frame, 8, 6) as u64,
+            raw: u128_low_u64(read_big_endian_field(frame, 8, 6)),
         },
         incarnation: Incarnation {
             raw: read_big_endian_field(frame, 14, 10),
@@ -326,16 +347,16 @@ fn read_stamp(frame: &[u8]) -> SequenceStamp {
 /// Stored CRC field of `kind`. The caller has checked the length.
 #[inline]
 fn read_crc(kind: FrameKind, frame: &[u8]) -> u64 {
-    read_big_endian_field(frame, kind.crc_offset(), 8) as u64
+    u128_low_u64(read_big_endian_field(frame, kind.crc_offset(), 8))
 }
 
 /// Response row at offsets `29..33`. The caller has checked the length.
 #[inline]
 fn read_response_fields(frame: &[u8]) -> ResponseFields {
     ResponseFields {
-        result: read_big_endian_field(frame, 29, 1) as u8,
-        status: read_big_endian_field(frame, 30, 2) as u16,
-        refusal: read_big_endian_field(frame, 32, 1) as u8,
+        result: u128_low_u8(read_big_endian_field(frame, 29, 1)),
+        status: u128_low_u16(read_big_endian_field(frame, 30, 2)),
+        refusal: u128_low_u8(read_big_endian_field(frame, 32, 1)),
     }
 }
 
@@ -389,11 +410,11 @@ fn seal_header(header: &mut ProtectedHeader, payload: &[u8]) {
 /// Outer frame length, or `None` above `u32::MAX`.
 #[inline(always)]
 const fn frame_extent(kind: FrameKind, payload_len: usize) -> Option<u32> {
-    let extent = (kind.header_size() as u128).saturating_add(payload_len as u128);
+    let extent = usize_to_u64(kind.header_size()).saturating_add(usize_to_u64(payload_len));
     if extent > MAX_EXTENT {
         None
     } else {
-        Some(extent as u32)
+        Some(u64_low_u32(extent))
     }
 }
 
@@ -442,7 +463,7 @@ impl E2eProfile1 {
     pub fn check_integrity(kind: FrameKind, covered: CoveredFrame<'_>) -> Result<(), E2eError> {
         let frame = covered.frame;
         if frame.len() < kind.header_size()
-            || read_big_endian_field(frame, 4, 4) != frame.len() as u128
+            || u128_low_u64(read_big_endian_field(frame, 4, 4)) != usize_to_u64(frame.len())
             || !check_method_fields(kind, frame)
         {
             return Err(E2eError::Corrupt);
@@ -648,7 +669,7 @@ impl core::fmt::Debug for CoveredFrame<'_> {
 impl core::fmt::Display for FrameKind {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::Topic => "topic",
             Self::Request => "request",
             Self::Response => "response",
@@ -668,7 +689,7 @@ impl core::fmt::Display for OriginKind {
 impl core::fmt::Display for E2eError {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::Corrupt => "frame failed its length, method-field or CRC check",
             Self::UndeclaredId => "wire Data-ID is not in the declared sender set",
             Self::IdentityMismatch => "wire Data-ID is declared but is not the expected source",

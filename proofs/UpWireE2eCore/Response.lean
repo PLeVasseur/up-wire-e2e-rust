@@ -13,7 +13,34 @@ open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires
 
 namespace UpWireE2eCore
-set_option linter.unnecessarySeqFocus false
+
+theorem from_be_bytes_i32_toNat (a : Array U8 4#usize) :
+    (core.num.I32.from_be_bytes a).bv.toNat = readBE (octA a) := by
+  simp only [core.num.I32.from_be_bytes, I32.bv, BitVec.toNat_cast, fromBEBytes_toNat]; rfl
+
+@[step]
+theorem u16_to_i32_spec (x : U16) : response.u16_to_i32 x ⦃ r => r.val = (x.val : Int) ⦄ := by
+  unfold response.u16_to_i32
+  step as ⟨a, ha⟩
+  rw [toBEBytes_eq_writeBE 2 x.bv] at ha
+  have hget := array_getElem_of_toBEBytes a 2 x.val
+  step as ⟨b0, hb0⟩
+  step as ⟨b1, hb1⟩
+  have hlist : ([0#u8.bv, 0#u8.bv, BitVec.ofNat 8 (x.val / 256 ^ (2 - 1 - 0)),
+      BitVec.ofNat 8 (x.val / 256 ^ (2 - 1 - 1))] : Bytes) =
+      [0#8, 0#8] ++ writeBE 2 x.val := by
+    simp [writeBE_2]
+  have hnat : (core.num.I32.from_be_bytes (Array.make 4#usize [0#u8, 0#u8, b0, b1])).bv.toNat = x.val := by
+    rw [from_be_bytes_i32_toNat]
+    simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+      hb0, hb1, hget 0 ha (by decide) rfl, hget 1 ha (by decide) rfl, mk8_bv]
+    rw [hlist, readBE_append, readBE_writeBE]
+    have hzero : readBE [0#8, 0#8] = 0 := by decide
+    have hlt : x.val < 256 ^ 2 := by have := x.hBounds; norm_num at this ⊢; exact this
+    rw [hzero, Nat.zero_mul, Nat.zero_add, Nat.mod_eq_of_lt hlt]
+  have hxlt : 2 * x.val < 2 ^ 32 := by have := x.hBounds; norm_num at this ⊢; omega
+  change (core.num.I32.from_be_bytes (Array.make 4#usize [0#u8, 0#u8, b0, b1])).bv.toInt = (x.val : Int)
+  rw [BitVec.toInt_eq_toNat_of_lt (by rw [hnat]; exact hxlt), hnat]
 
 /-- Abstract the pinned `up-core` code to the spec's `UCode`. -/
 def absUCode : up_core.status.UCode → UCode
@@ -36,6 +63,11 @@ def absUCode : up_core.status.UCode → UCode
   | .Unauthenticated => .unauthenticated
 
 theorem absUCode_le (c : up_core.status.UCode) : (absUCode c).toNat ≤ 16 := by cases c <;> decide
+
+@[step]
+theorem ucode_wire_status_spec (c : up_core.status.UCode) :
+    response.ucode_wire_status c ⦃ n => n.val = (absUCode c).toNat ⦄ := by
+  cases c <;> simp [response.ucode_wire_status, absUCode, UCode.toNat]
 
 @[step]
 theorem ucode_to_i32_spec (c : up_core.status.UCode) :
@@ -193,10 +225,7 @@ theorem reply_outcome_to_fields_spec (o : response.ReplyOutcome) :
   | Failed c =>
     simp only [up_core.status.RefusalCode.impl.code, bind_ok]
     step as ⟨n, hn⟩
-    have h1 := absUCode_le c.refused_code
-    have hc : (IScalar.hcast UScalarTy.U16 n).val = (absUCode c.refused_code).toNat := by
-      rw [IScalar.hcast_val_eq, hn]; simp; omega
-    simp [rowOf, outcomeRow, hc]
+    simp [rowOf, outcomeRow, hn]
   | FinalRefusal k =>
     simp only [bind_ok]; step as ⟨n, hn⟩; simp [rowOf, outcomeRow, hrs, hn]
   | AdvisoryRefusal k =>
@@ -245,16 +274,12 @@ theorem response_fields_decode_spec (f : response.ResponseFields) :
   split
   · rename_i h1
     have h1' : f.result.val = 1 := by simp [h1]
-    simp only [lift, bind_ok]
-    have hcast : (UScalar.hcast IScalarTy.I32 f.status).val = (f.status.val : Int) := by
-      have := f.status.hBounds
-      rw [UScalar.hcast_val_eq]; simp at this ⊢
-      exact Int.bmod_eq_of_le (by omega) (by omega)
+    step as ⟨st, hst⟩
     step with ucode_from_i32_spec as ⟨o, ho⟩
     rcases o with _ | code
-    · simp only [hcast] at ho
+    · simp only [hst] at ho
       simp only [WP.spec_ok]; exact ⟨_, rfl, by simp [h1']; omega⟩
-    · simp only [hcast] at ho
+    · simp only [hst] at ho
       have ho' : f.status.val = (absUCode code).toNat := by exact_mod_cast ho
       have hle := absUCode_le code
       simp only

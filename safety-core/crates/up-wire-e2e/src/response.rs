@@ -12,6 +12,35 @@ use up_core::{RefusalCode, UCode, UStatusCode};
 /// Status field of both refusal rows (`UCode::Aborted`).
 const REFUSED_STATUS: u16 = 10;
 
+/// Lossless `const` widening from `u16` to `i32` without a raw cast.
+pub(crate) const fn u16_to_i32(value: u16) -> i32 {
+    let [b0, b1] = value.to_be_bytes();
+    i32::from_be_bytes([0, 0, b0, b1])
+}
+
+/// Wire status number (`0..=16`) of a canonical [`UCode`] without a narrowing cast.
+const fn ucode_wire_status(code: UCode) -> u16 {
+    match code {
+        UCode::Ok => 0,
+        UCode::Cancelled => 1,
+        UCode::Unknown => 2,
+        UCode::InvalidArgument => 3,
+        UCode::DeadlineExceeded => 4,
+        UCode::NotFound => 5,
+        UCode::AlreadyExists => 6,
+        UCode::PermissionDenied => 7,
+        UCode::ResourceExhausted => 8,
+        UCode::FailedPrecondition => 9,
+        UCode::Aborted => 10,
+        UCode::OutOfRange => 11,
+        UCode::Unimplemented => 12,
+        UCode::Internal => 13,
+        UCode::Unavailable => 14,
+        UCode::DataLoss => 15,
+        UCode::Unauthenticated => 16,
+    }
+}
+
 /// Protected replay-refusal kind carried in a refusal answer (`1..=7`).
 #[must_use]
 #[derive(Copy, Clone)]
@@ -75,7 +104,7 @@ impl RefusalKind {
 /// illegal `(result, status, refusal)` combination cannot be sent.
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub enum ReplyOutcome {
     /// The method succeeded and the payload is its value (result `0`).
     Value,
@@ -101,7 +130,7 @@ impl ReplyOutcome {
             },
             status: match self {
                 ReplyOutcome::Value => 0,
-                ReplyOutcome::Failed(code) => code.code().to_i32() as u16,
+                ReplyOutcome::Failed(code) => ucode_wire_status(code.code()),
                 _ => REFUSED_STATUS,
             },
             refusal: match self {
@@ -164,7 +193,7 @@ impl ResponseFields {
             return Ok(ReplyOutcome::Value);
         }
         if self.result == 1 {
-            let code = match UCode::from_i32(self.status as i32) {
+            let code = match UCode::from_i32(u16_to_i32(self.status)) {
                 Some(code) => code,
                 None => return Err(E2eError::InvalidStatusCode),
             };
@@ -194,7 +223,7 @@ impl ResponseFields {
 /// [`VerifiedPayload::check_echo`]: crate::VerifiedPayload::check_echo
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub struct ReplyExpectation {
     /// Originating client Data-ID, echoed at offsets `24..28`.
     pub client_id: DataId,
@@ -234,31 +263,11 @@ pub enum EchoError {
     StatusMismatch,
 }
 
-// `up-core` does not hash `RefusalCode` or `UStatusCode` yet, so these two hash
-// the numbers that decide their equality.
-#[cfg(not(charon))]
-impl core::hash::Hash for ReplyOutcome {
-    #[inline]
-    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.to_fields().hash(state);
-    }
-}
-
-#[cfg(not(charon))]
-impl core::hash::Hash for ReplyExpectation {
-    #[inline]
-    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.client_id.hash(state);
-        self.sent_stamp.hash(state);
-        self.outer_commstatus.raw_code().hash(state);
-    }
-}
-
 #[cfg(not(charon))]
 impl core::fmt::Display for RefusalKind {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::Stale => "stale",
             Self::Duplicate => "duplicate",
             Self::OutOfWindow => "out of window",
@@ -275,16 +284,10 @@ impl core::fmt::Display for ReplyOutcome {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Value => f.pad("value"),
-            Self::Failed(code) => {
-                crate::display::pad(f, format_args!("failed: {}", code.code().as_str()))
-            }
-            Self::FinalRefusal(kind) => {
-                crate::display::pad(f, format_args!("final refusal: {kind}"))
-            }
-            Self::AdvisoryRefusal(kind) => {
-                crate::display::pad(f, format_args!("advisory refusal: {kind}"))
-            }
+            Self::Value => f.write_str("value"),
+            Self::Failed(code) => write!(f, "failed: {}", code.code().as_str()),
+            Self::FinalRefusal(kind) => write!(f, "final refusal: {kind}"),
+            Self::AdvisoryRefusal(kind) => write!(f, "advisory refusal: {kind}"),
         }
     }
 }
@@ -293,7 +296,7 @@ impl core::fmt::Display for ReplyOutcome {
 impl core::fmt::Display for EchoError {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::NotAResponse => "verified frame is not a response",
             Self::ClientMismatch => "reply echoes another client's Data-ID",
             Self::StampMismatch => "reply echoes another request's stamp",

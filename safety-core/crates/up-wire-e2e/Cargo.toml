@@ -11,12 +11,12 @@ publish = false
 # One-way edge into the wire-format-agnostic safety core of `up-rust`, pinned to
 # a reviewed, pushed commit. `up-core` never depends on a wire.
 [dependencies]
-up-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "bb4a7fd0924cd8a5f1db6dfbb66423a98d706cf4", default-features = false }
+up-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "f6e85c30465cbfe256e5b81a282293feff104f9f", default-features = false }
 
-# Keep every lint in this file. `stage_offline_deps.py` vendors the crate
-# directory on its own and rejects manifests that inherit from a parent.
+# Keep every lint in this file.
 [lints.rust]
 unsafe_code = "forbid"
+dead_code = "deny"
 missing_docs = "deny"
 unused_must_use = "deny"
 unreachable_pub = "deny"
@@ -28,6 +28,11 @@ unexpected_cfgs = { level = "deny", check-cfg = ["cfg(charon)"] }
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"
 invalid_rust_codeblocks = "deny"
+bare_urls = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_html_tags = "deny"
+unescaped_backticks = "deny"
+redundant_explicit_links = "deny"
 
 [lints.clippy]
 # Panic freedom and `no_std` hygiene.
@@ -41,6 +46,13 @@ unimplemented = "deny"
 unreachable = "deny"
 std_instead_of_core = "deny"
 alloc_instead_of_core = "deny"
+disallowed_methods = "forbid"
+disallowed_types = "forbid"
+disallowed_macros = "forbid"
+ignore_without_reason = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
 # Public API shape. `clippy.toml` makes these apply to exported items.
 must_use_candidate = "deny"
 missing_errors_doc = "deny"
@@ -66,8 +78,7 @@ manual_unwrap_or_default = "allow"
 match_like_matches_macro = "allow"
 
 # Charon reads these tables. `include` translates the `up-core` items this crate
-# uses (`UCode`, `UStatusCode`, `RefusalCode`) together with their bodies, so the proofs
-# reason about the pinned up-core code itself.
+# uses together with their bodies, so the proofs reason about the pinned up-core code.
 [package.metadata.charon]
 include = ["up_core"]
 

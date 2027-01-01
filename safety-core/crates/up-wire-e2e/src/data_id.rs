@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Canonical Data-ID derivation tuple and 32-bit digest prefix.
 //!
-//! Corresponds to `UPProtocol.Spec.Wires.Identity` (`derivationTag`, `uriBytes`,
-//! `resourceDomain`, `canonicalTuple`, `idPrefix`, and `deriveID` over canonical endpoints).
+//! Corresponds to `UPProtocol.Spec.Basics.Identity` (`derivationTag`, `authority`,
+//! `uriBytes`, `resourceDomain`, `canonicalTuple`, `idPrefix`, and `deriveID` over
+//! canonical endpoints).
 
 use crate::checksum::{
-    encode_u16_big_endian, encode_u32_big_endian, read_big_endian_field, sha256,
+    encode_u16_big_endian, encode_u32_big_endian, read_big_endian_field, sha256, u128_low_u32,
+    u64_low_u8, usize_to_u64,
 };
 
 /// Domain separator prefix at the start of every Data-ID derivation tuple (`E2E.derivationTag`).
@@ -20,9 +22,6 @@ pub const MAX_TUPLE_OCTETS: usize = 292;
 const MAX_AUTHORITY_OCTETS: usize = 128;
 
 /// Crate-internal message classification participating in Profile 1 Data-ID derivation.
-///
-/// Kept `pub(crate)` so the public API never redefines `up_core`'s message type, which the pinned
-/// `up-core` does not provide yet.
 #[derive(Copy, Clone)]
 #[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
 pub(crate) enum TupleKind {
@@ -63,13 +62,14 @@ impl TupleKind {
 
 /// Canonical, locality-completed endpoint address fields (`E2E.Canonical`).
 ///
-/// The field widths match the wire. The reserved values and the authority text
-/// are checked by [`Self::encode_bytes`] and by every Data-ID constructor.
+/// The field widths match the wire. The reserved values and the canonical authority
+/// grammar are checked by [`Self::encode_bytes`] and by every Data-ID constructor.
 #[must_use]
 #[derive(Copy, Clone)]
 #[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
 pub struct CanonicalEndpoint<'a> {
-    /// Canonical ASCII authority octets (at most 128 bytes).
+    /// Canonical authority octets (at most 128 bytes): empty local authority, lowercase
+    /// unreserved host, canonical expanded IPv6 literal, or canonical lowercase IPvFuture literal.
     pub authority: &'a [u8],
     /// Entity type identifier (`0xffff` is reserved).
     pub type_id: u16,
@@ -90,6 +90,8 @@ pub enum EndpointError {
     AuthorityTooLong,
     /// The authority contains a non-ASCII octet.
     AuthorityNotAscii,
+    /// The authority violates the canonical uProtocol/E2E host grammar.
+    InvalidAuthority,
     /// The type identifier is the reserved `0xffff`.
     ReservedType,
     /// The instance identifier is the reserved `0` or `0xffff`.
@@ -125,9 +127,10 @@ pub enum DataIdError {
 
 /// Binary encoding of a validated canonical endpoint (`E2E.uriBytes`).
 ///
-/// Constructed solely by [`CanonicalEndpoint::encode_bytes`], enforcing ASCII authority
-/// octets of length `<= 128` (`authority_len() as usize == authority_bytes().len()`) and
-/// in-range big-endian identifier fields.
+/// Constructed solely by [`CanonicalEndpoint::encode_bytes`], enforcing canonical
+/// uProtocol/E2E authority validity (`len() <= 128`,
+/// `usize::from(authority_len()) == authority_bytes().len()`) and in-range big-endian
+/// identifier fields.
 #[must_use]
 #[derive(Copy, Clone)]
 #[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
@@ -145,7 +148,7 @@ impl<'a> EncodedEndpoint<'a> {
         self.authority_octet_len
     }
 
-    /// Validated ASCII authority octets (`len() <= 128`).
+    /// Validated canonical authority octets (`len() <= 128`).
     #[must_use]
     #[inline]
     pub const fn authority_bytes(&self) -> &'a [u8] {
@@ -171,8 +174,142 @@ fn is_all_ascii(bytes: &[u8]) -> bool {
     true
 }
 
+const fn is_lower_ascii(octet: u8) -> bool {
+    b'a' <= octet && octet <= b'z'
+}
+
+const fn is_ascii_digit(octet: u8) -> bool {
+    b'0' <= octet && octet <= b'9'
+}
+
+const fn is_lower_hex(octet: u8) -> bool {
+    is_ascii_digit(octet) || (b'a' <= octet && octet <= b'f')
+}
+
+const fn is_host_char(octet: u8) -> bool {
+    is_lower_ascii(octet) || is_ascii_digit(octet) || matches!(octet, b'-' | b'.' | b'_' | b'~')
+}
+
+const fn is_ipv_future_tail_char(octet: u8) -> bool {
+    is_host_char(octet)
+        || matches!(
+            octet,
+            b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'=' | b':'
+        )
+}
+
+/// True iff `inside` is a canonical expanded IPv6 literal (`8` groups of `4` lowercase
+/// hexadecimal digits separated by `:`).
+fn is_canonical_ipv6(inside: &[u8]) -> bool {
+    if inside.len() != 39 {
+        return false;
+    }
+    let mut idx: usize = 0;
+    let mut group_pos: usize = 0;
+    while let Some(&octet) = inside.get(idx) {
+        if group_pos == 4 {
+            if octet != b':' {
+                return false;
+            }
+            group_pos = 0;
+        } else {
+            if !is_lower_hex(octet) {
+                return false;
+            }
+            group_pos = group_pos.saturating_add(1);
+        }
+        idx = idx.saturating_add(1);
+    }
+    true
+}
+
+fn slice_byte(bytes: &[u8], idx: usize) -> Option<u8> {
+    match bytes.get(idx) {
+        Some(&octet) => Some(octet),
+        None => None,
+    }
+}
+
+/// Phase transition for the bytes after `'v'` in a canonical lowercase IPvFuture literal:
+/// `0` = before first version hex digit, `1` = after >=1 version hex digit,
+/// `2` = after `'.'` before first tail char, `3` = after >=1 tail char, `4` = invalid.
+const fn step_ipv_future_phase(phase: u8, octet: u8) -> u8 {
+    match phase {
+        0 => {
+            if is_lower_hex(octet) {
+                1
+            } else {
+                4
+            }
+        }
+        1 => {
+            if octet == b'.' {
+                2
+            } else if is_lower_hex(octet) {
+                1
+            } else {
+                4
+            }
+        }
+        2 | 3 => {
+            if is_ipv_future_tail_char(octet) {
+                3
+            } else {
+                4
+            }
+        }
+        _ => 4,
+    }
+}
+
+/// True iff `inside` is a canonical lowercase IPvFuture literal
+/// (`v<lower-hex>+.<lc-unreserved|sub-delims|:>+`).
+fn is_canonical_ipv_future(inside: &[u8]) -> bool {
+    match slice_byte(inside, 0) {
+        Some(b'v') => {}
+        _ => return false,
+    }
+    let mut idx: usize = 1;
+    let mut phase: u8 = 0;
+    while let Some(&octet) = inside.get(idx) {
+        phase = step_ipv_future_phase(phase, octet);
+        idx = idx.saturating_add(1);
+    }
+    phase == 3
+}
+
+/// True iff `bytes` satisfies the canonical uProtocol/E2E authority grammar
+/// (`UPProtocol.Wires.E2E.authority s = some s`): empty local authority, lowercase
+/// unreserved host (non-wildcard), canonical expanded IPv6 literal, or canonical
+/// lowercase IPvFuture literal.
+fn is_canonical_authority(bytes: &[u8]) -> bool {
+    if bytes.len() >= 2 {
+        let last = bytes.len().saturating_sub(1);
+        let bracketed = match (slice_byte(bytes, 0), slice_byte(bytes, last)) {
+            (Some(b'['), Some(b']')) => true,
+            _ => false,
+        };
+        if bracketed {
+            let inside = match bytes.get(1..last) {
+                Some(slice) => slice,
+                None => return false,
+            };
+            return is_canonical_ipv6(inside) || is_canonical_ipv_future(inside);
+        }
+    }
+    let mut idx: usize = 0;
+    while let Some(&octet) = bytes.get(idx) {
+        if !is_host_char(octet) {
+            return false;
+        }
+        idx = idx.saturating_add(1);
+    }
+    true
+}
+
 impl<'a> CanonicalEndpoint<'a> {
-    /// Validates every field and encodes the endpoint (`E2E.uriBytes`).
+    /// Validates every field against canonical uProtocol/E2E authority and reserved-ID rules
+    /// and encodes the endpoint (`E2E.authority` + `E2E.uriBytes`).
     ///
     /// # Errors
     ///
@@ -183,6 +320,9 @@ impl<'a> CanonicalEndpoint<'a> {
         }
         if !is_all_ascii(self.authority) {
             return Err(EndpointError::AuthorityNotAscii);
+        }
+        if !is_canonical_authority(self.authority) {
+            return Err(EndpointError::InvalidAuthority);
         }
         if self.type_id == 0xffff {
             return Err(EndpointError::ReservedType);
@@ -200,7 +340,7 @@ impl<'a> CanonicalEndpoint<'a> {
         let [i0, i1] = encode_u16_big_endian(self.instance_id);
         let [r0, r1] = encode_u16_big_endian(self.resource_id);
         Ok(EncodedEndpoint {
-            authority_octet_len: self.authority.len() as u8,
+            authority_octet_len: u64_low_u8(usize_to_u64(self.authority.len())),
             authority_slice: self.authority,
             encoded_fields: [t0, t1, i0, i1, self.major_version, r0, r1],
         })
@@ -225,7 +365,7 @@ impl DataId {
     /// Extract the big-endian first four octets of a 32-byte SHA-256 digest (`E2E.idPrefix`).
     pub fn from_digest(digest: &[u8; 32]) -> Self {
         Self {
-            raw: read_big_endian_field(digest, 0, 4) as u32,
+            raw: u128_low_u32(read_big_endian_field(digest, 0, 4)),
         }
     }
 
@@ -695,7 +835,11 @@ impl<'a> DataIdTuple<'a> {
     /// Hashes the canonical derivation bytes into the numerical Data-ID.
     pub fn derive_id(self) -> DataId {
         let tuple = self.materialize();
-        DataId::from_digest(&sha256(tuple.as_bytes()))
+        match sha256(tuple.as_bytes()) {
+            Some(digest) => DataId::from_digest(&digest),
+            // Unreachable: `tuple.as_bytes().len() <= MAX_TUPLE_OCTETS (292) < 2^61`.
+            None => DataId::new(0),
+        }
     }
 }
 
@@ -744,14 +888,7 @@ impl core::fmt::Debug for DataIdTupleBytes {
 impl core::fmt::Display for DataId {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        // Built first, then padded: `{:#010x}` would ignore the caller's width.
-        let mut text = *b"0x00000000";
-        let octets = self.to_big_endian();
-        let digits = octets.iter().flat_map(|octet| [octet >> 4, octet & 0xf]);
-        for (slot, digit) in text.iter_mut().skip(2).zip(digits) {
-            *slot = if digit < 10 { b'0' } else { b'a' - 10 }.wrapping_add(digit);
-        }
-        f.pad(core::str::from_utf8(&text).unwrap_or_default())
+        write!(f, "0x{:08x}", self.raw)
     }
 }
 
@@ -759,9 +896,10 @@ impl core::fmt::Display for DataId {
 impl core::fmt::Display for EndpointError {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::AuthorityTooLong => "authority is longer than 128 octets",
             Self::AuthorityNotAscii => "authority contains a non-ASCII octet",
+            Self::InvalidAuthority => "authority violates the canonical uProtocol host grammar",
             Self::ReservedType => "type identifier 0xffff is reserved",
             Self::ReservedInstance => "instance identifiers 0 and 0xffff are reserved",
             Self::ReservedMajorVersion => "major version 0xff is reserved",
@@ -777,7 +915,7 @@ impl core::error::Error for EndpointError {}
 impl core::fmt::Display for DataIdError {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             Self::UnknownKind => "message-kind tag is not in 1..=4",
             Self::MissingSink => "this message kind needs a fixed sink",
             Self::UnexpectedSink => "this message kind has no fixed sink",

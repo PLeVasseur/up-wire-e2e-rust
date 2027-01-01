@@ -6,6 +6,9 @@
 //! * Receive: [`E2eProfile1::verify_serialized`] returns a [`VerifiedPayload`]
 //!   that borrows the frame. [`ReplayWindow::admit`] also checks for replays,
 //!   and only a verified frame can move the window.
+//! * Framing: [`E2eEnvelope`] implements [`up_core::WireEnvelope`] so
+//!   [`up_core::wire::encode_framed`] and [`up_core::wire::decode_framed`]
+//!   compose directly with Profile 1 protection and verification.
 //! * Identity: [`DataId`] and [`DataIdTuple`] derive the numerical Data-ID.
 //!
 //! # Examples
@@ -42,20 +45,23 @@
 // `Debug` impls are compiled out for Charon, so the lint must be too.
 #![cfg_attr(not(charon), deny(missing_debug_implementations))]
 
+#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]
+compile_error!("up-wire-e2e requires a 32-bit or 64-bit target pointer width");
+
 mod checksum;
 mod data_id;
-#[cfg(not(charon))]
-mod display;
+mod envelope;
 mod profile1;
 mod replay;
 mod response;
 mod stamp;
 
-pub use checksum::{sha256, Crc64Block, Crc64Xz, CRC64_XZ_POLYNOMIAL};
+pub use checksum::{sha256, Crc64Block, Crc64Xz, CRC64_XZ_POLYNOMIAL, SHA256_MAX_BYTES};
 pub use data_id::{
     CanonicalEndpoint, DataId, DataIdError, DataIdTuple, DataIdTupleBytes, EncodedEndpoint,
     EndpointError, RouteResources, DERIVATION_TAG, MAX_TUPLE_OCTETS,
 };
+pub use envelope::{E2eEnvelope, EnvelopeMode};
 pub use profile1::{
     CoveredFrame, E2eError, E2eProfile1, FrameKind, OriginKind, ProtectedHeader, VerifiedPayload,
 };

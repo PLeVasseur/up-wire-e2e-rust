@@ -1,22 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 #![cfg(test)]
-// A wrong index should fail the test.
-#![allow(clippy::indexing_slicing)]
 
-//! Caller workflows: how a downstream crate protects, verifies and answers
-//! frames. These five callers were written before any proof was updated and
-//! stay as a regression suite. `api_contract.rs` checks the static promises.
-//!
-//! Callers 3 and 4 replace two rows of the standard table. This crate has no
-//! deployment capacity to vary and no optional payload, so caller 3 is an RPC
-//! server that refuses a replay, and caller 4 separates "no field" from zero.
+//! Caller workflows: how a downstream crate protects, verifies, frames, and
+//! answers messages using E2E Profile 1 and `up_core::WireEnvelope`.
 
 use std::collections::HashMap;
-use up_core::{RefusalCode, UCode, UStatusCode};
+use up_core::wire::{decode_framed, encode_framed, WireCodec};
+use up_core::{RefusalCode, UCode, UStatusCode, WireFormatId};
 use up_wire_e2e::{
-    AdmitError, CanonicalEndpoint, DataId, E2eError, E2eProfile1, FrameKind, Incarnation,
-    OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute, ReplayWindow,
-    ReplyDescriptor, ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp,
+    AdmitError, CanonicalEndpoint, DataId, E2eEnvelope, E2eError, E2eProfile1, FrameKind,
+    Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute,
+    ReplayWindow, ReplyDescriptor, ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp,
     SlotExpectation, StartMillis, VerifiedPayload,
 };
 
@@ -24,6 +18,32 @@ type TestResult = Result<(), Box<dyn core::error::Error>>;
 
 fn frame(header: &ProtectedHeader, payload: &[u8]) -> Vec<u8> {
     [header.as_bytes(), payload].concat()
+}
+
+/// Minimal fixed-width big-endian `u64` codec for composing `encode_framed`/`decode_framed`.
+struct U64BeCodec;
+
+impl WireCodec for U64BeCodec {
+    type Message = u64;
+
+    fn wire_format(&self) -> WireFormatId {
+        WireFormatId(1)
+    }
+
+    fn encode(&self, msg: &u64, out: &mut [u8]) -> Result<usize, UStatusCode> {
+        let bytes = msg.to_be_bytes();
+        let dst = out.get_mut(..8).ok_or(UStatusCode::RESOURCE_EXHAUSTED)?;
+        dst.copy_from_slice(&bytes);
+        Ok(8)
+    }
+
+    fn decode_into(&self, bytes: &[u8], out: &mut u64) -> Result<(), UStatusCode> {
+        let raw: [u8; 8] = bytes
+            .try_into()
+            .map_err(|_| UStatusCode::INVALID_ARGUMENT)?;
+        *out = u64::from_be_bytes(raw);
+        Ok(())
+    }
 }
 
 /// 1. Normal use: derive an ID, publish one sample and read it back.
@@ -211,5 +231,97 @@ fn downstream_composition() -> TestResult {
     assert_eq!(failed(UCode::Ok), Err(AppError::NotAFailure));
     assert!(failed(UCode::NotFound).is_ok());
     assert!(E2eError::Corrupt.to_string().contains("CRC"));
+    Ok(())
+}
+
+/// 6. Direct `up_core::wire::{encode_framed, decode_framed}` composition over
+///    `E2eEnvelope` for Topic, Request, and Reply framing, plus tamper and
+///    identity-refusal checks.
+#[test]
+fn wire_envelope_encode_and_decode_framed_roundtrip() -> TestResult {
+    let source = CanonicalEndpoint {
+        authority: b"veh.example",
+        type_id: 0x2001,
+        instance_id: 1,
+        major_version: 1,
+        resource_id: 0x8001,
+    };
+    let topic_id = DataId::derive_publish(source, 0x8001)?;
+    let other_id = DataId::new(0x0bad_f00d);
+    let declared = [topic_id, other_id];
+    let epoch = Incarnation::from_start(StartMillis::new(4_000)?, 0x1357_2468);
+    let stamp = SequenceStamp::new(SequenceCounter::new(77)?, epoch);
+
+    // Topic framing (32 B header + 8 B payload = 40 B).
+    let topic_env = E2eEnvelope::origin(OriginKind::Topic, topic_id, &declared, stamp);
+    let mut wire = [0xffu8; 64];
+    let len = encode_framed(&U64BeCodec, &topic_env, &0x0123_4567_89ab_cdef, &mut wire)?;
+    assert_eq!(len, 40);
+    // Unused trailing buffer bytes are zeroed by `encode_framed`.
+    assert_eq!(&wire[len..], &[0u8; 24]);
+
+    let mut out = 0u64;
+    decode_framed(&U64BeCodec, &topic_env, &wire[..len], &mut out)?;
+    assert_eq!(out, 0x0123_4567_89ab_cdef);
+
+    // Direct E2E verification matches the exact stamp and payload.
+    let verified =
+        E2eProfile1::verify_serialized(FrameKind::Topic, topic_id, &declared, &wire[..len])?;
+    assert_eq!(verified.stamp(), stamp);
+    assert_eq!(verified.payload(), &0x0123_4567_89ab_cdefu64.to_be_bytes());
+
+    // Identity mismatch and undeclared sender fail closed through `decode_framed`.
+    let mismatch_env = E2eEnvelope::origin(OriginKind::Topic, other_id, &declared, stamp);
+    assert_eq!(
+        decode_framed(&U64BeCodec, &mismatch_env, &wire[..len], &mut out),
+        Err(UStatusCode::INVALID_ARGUMENT)
+    );
+    let undeclared_env = E2eEnvelope::origin(OriginKind::Topic, topic_id, &[], stamp);
+    assert_eq!(
+        decode_framed(&U64BeCodec, &undeclared_env, &wire[..len], &mut out),
+        Err(UStatusCode::PERMISSION_DENIED)
+    );
+
+    // Flipping any payload bit fails CRC-64/XZ with `DATA_LOSS`.
+    let mut tampered = wire;
+    tampered[35] ^= 0x80;
+    assert_eq!(
+        decode_framed(&U64BeCodec, &topic_env, &tampered[..len], &mut out),
+        Err(UStatusCode::DATA_LOSS)
+    );
+
+    // Request framing (48 B header + 8 B payload = 56 B).
+    let client_id = DataId::new(0xaaaa_bbbb);
+    let req_declared = [client_id];
+    let req_env = E2eEnvelope::origin(OriginKind::Request, client_id, &req_declared, stamp);
+    let req_len = encode_framed(&U64BeCodec, &req_env, &0xfedc_ba98_7654_3210, &mut wire)?;
+    assert_eq!(req_len, 56);
+    let mut req_out = 0u64;
+    decode_framed(&U64BeCodec, &req_env, &wire[..req_len], &mut req_out)?;
+    assert_eq!(req_out, 0xfedc_ba98_7654_3210);
+
+    // Reply framing (48 B header + 8 B payload = 56 B).
+    let server_id = DataId::new(0xcccc_dddd);
+    let reply_declared = [server_id];
+    let reply_desc = ReplyDescriptor {
+        server_id,
+        client_id,
+        sent_stamp: stamp,
+        outcome: ReplyOutcome::Value,
+    };
+    let reply_env = E2eEnvelope::reply(reply_desc, &reply_declared);
+    let reply_len = encode_framed(&U64BeCodec, &reply_env, &0xdead_beef_cafe_babe, &mut wire)?;
+    assert_eq!(reply_len, 56);
+    let mut reply_out = 0u64;
+    decode_framed(&U64BeCodec, &reply_env, &wire[..reply_len], &mut reply_out)?;
+    assert_eq!(reply_out, 0xdead_beef_cafe_babe);
+
+    // Undersized output buffer fails closed with `RESOURCE_EXHAUSTED` and wipes `small`.
+    let mut small = [0xaa; 35];
+    assert_eq!(
+        encode_framed(&U64BeCodec, &topic_env, &1u64, &mut small),
+        Err(UStatusCode::RESOURCE_EXHAUSTED)
+    );
+    assert_eq!(small, [0u8; 35]);
     Ok(())
 }

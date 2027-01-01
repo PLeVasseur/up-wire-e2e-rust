@@ -1,14 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
-import UpWireE2eCoreAllProofs
+import UpWireE2eCore.Headline
 
 /-!
-# Non-vacuity witnesses (A01)
+# Non-vacuity witnesses
 
-Each of the 122 A01 obligations in `verification/obligations.json` is applied to concrete extracted
-values with inhabited premises (`CanonOf` on `"veh"` endpoints proved by `decide`). Each witness
-certifies the checked concrete application and that its supplied premises are satisfiable; a witness
-alone does not prove that every conditional conclusion fires across all inputs. `check-proofs` checks
-the shape of each witness in its kernel sweep.
+Instantiates every headline theorem in `UpWireE2eCore.Headline` on concrete extracted values with
+inhabited premises (`CanonOf` and `CanonicalAuthorityBytes` on `"veh"` endpoints proved by
+`decide`, plus negative authority validation on `"Upper.Case"`).
 -/
 
 open Aeneas Aeneas.Std Result
@@ -16,7 +14,6 @@ open UPProtocol UPProtocol.Wires
 open UpWireE2eCore UpWireE2eCore.Headline
 
 namespace UpWireE2eCore.Witness
-set_option linter.style.longLine false
 
 /-- `"1234"`. -/
 def bytes4 : Slice U8 := Slice.from [49#u8, 50#u8, 51#u8, 52#u8] (by scalar_tac)
@@ -100,14 +97,28 @@ def exp0 : response.ReplyExpectation := { client_id := id0, sent_stamp := stamp0
 /-- A reply that reports `InvalidArgument`. -/
 def rep0 : response.ReplyDescriptor :=
   { server_id := id0, client_id := id0, sent_stamp := stamp0, outcome := .Failed ⟨.InvalidArgument⟩ }
+/-- An origin envelope mode for a topic frame. -/
+def envMode0 : envelope.EnvelopeMode := .Origin .Topic id0 stamp0
+/-- A topic `E2eEnvelope` expecting `id0`. -/
+def env0 : envelope.E2eEnvelope := { mode := envMode0, declared := declared0 }
+/-- A 32-byte zeroed header buffer for topic sealing. -/
+def hdr32 : Slice U8 := Array.to_slice (Array.repeat 32#usize 0#u8)
+/-- An empty slice for the zero-length Profile 1 trailer. -/
+def empty0 : Slice U8 := Array.to_slice (Std.Array.empty U8)
+/-- A non-canonical authority containing uppercase ASCII (`"Upper"`). -/
+def upperAuth : Slice U8 := Slice.from [85#u8, 112#u8, 112#u8, 101#u8, 114#u8] (by scalar_tac)
 
-/-! The `*WF` hypotheses hold of these values, so the implications above are not vacuous. -/
+/-! The `*WF` and canonical-authority hypotheses hold of these values, so implications are non-vacuous. -/
 
 theorem stampWF0 : StampWF stamp0 := by
   constructor <;> simp [CounterWF, IncarnationWF, stamp0, ctr0, inc0]
 theorem startWF0 : StartWF start0 := by simp [StartWF, start0]
 theorem windowWF0 : WindowWF win0 := by constructor <;> simp [win0]
 theorem replyWF0 : ReplyWF rep0 := ⟨stampWF0, by simp [OutcomeWF, rep0, absUCode]⟩
+theorem vehAuthValid : CanonicalAuthorityBytes (oct veh) := by
+  simp only [CanonicalAuthorityBytes, oct, veh, Slice.from]; decide
+theorem upperAuthInvalid : ¬ CanonicalAuthorityBytes (oct upperAuth) := by
+  simp only [CanonicalAuthorityBytes, oct, upperAuth, Slice.from]; decide
 
 theorem crc64xz_clone_w : type_of% (crc64xz_clone_refines crc0) :=
   crc64xz_clone_refines crc0
@@ -474,5 +485,53 @@ theorem e2e_profile1_protect_origin_w : type_of% (e2e_profile1_protect_origin_re
 
 theorem e2e_profile1_protect_reply_w : type_of% (e2e_profile1_protect_reply_refines rep0 bytes4) :=
   e2e_profile1_protect_reply_refines rep0 bytes4
+
+theorem e2e_error_to_status_code_w :
+    type_of% (e2e_error_to_status_code_refines profile1.E2eError.Corrupt) :=
+  e2e_error_to_status_code_refines profile1.E2eError.Corrupt
+
+theorem e2e_profile1_clone_w : type_of% (e2e_profile1_clone_refines ()) :=
+  e2e_profile1_clone_refines ()
+
+theorem envelope_mode_clone_w : type_of% (envelope_mode_clone_refines envMode0) :=
+  envelope_mode_clone_refines envMode0
+
+theorem e2e_envelope_clone_w : type_of% (e2e_envelope_clone_refines env0) :=
+  e2e_envelope_clone_refines env0
+
+theorem e2e_envelope_origin_w :
+    type_of% (e2e_envelope_origin_refines profile1.OriginKind.Topic id0 declared0 stamp0) :=
+  e2e_envelope_origin_refines profile1.OriginKind.Topic id0 declared0 stamp0
+
+theorem e2e_envelope_reply_w : type_of% (e2e_envelope_reply_refines rep0 declared0) :=
+  e2e_envelope_reply_refines rep0 declared0
+
+theorem e2e_envelope_mode_w : type_of% (e2e_envelope_mode_refines env0) :=
+  e2e_envelope_mode_refines env0
+
+theorem e2e_envelope_declared_w : type_of% (e2e_envelope_declared_refines env0) :=
+  e2e_envelope_declared_refines env0
+
+theorem e2e_envelope_frame_kind_w : type_of% (e2e_envelope_frame_kind_refines env0) :=
+  e2e_envelope_frame_kind_refines env0
+
+theorem e2e_envelope_expected_id_w : type_of% (e2e_envelope_expected_id_refines env0) :=
+  e2e_envelope_expected_id_refines env0
+
+theorem e2e_envelope_wire_header_len_w :
+    type_of% (e2e_envelope_wire_header_len_refines env0) :=
+  e2e_envelope_wire_header_len_refines env0
+
+theorem e2e_envelope_wire_trailer_len_w :
+    type_of% (e2e_envelope_wire_trailer_len_refines env0) :=
+  e2e_envelope_wire_trailer_len_refines env0
+
+theorem e2e_envelope_wire_seal_w :
+    type_of% (e2e_envelope_wire_seal_refines env0 hdr32 bytes4 empty0) :=
+  e2e_envelope_wire_seal_refines env0 hdr32 bytes4 empty0
+
+theorem e2e_envelope_wire_verify_w :
+    type_of% (e2e_envelope_wire_verify_refines env0 bytes4) :=
+  e2e_envelope_wire_verify_refines env0 bytes4
 
 end UpWireE2eCore.Witness

@@ -2,36 +2,46 @@
 # up-wire-e2e-rust (proven from scratch)
 
 End-to-End Protection Profile 1 for [uProtocol](https://github.com/eclipse-uprotocol) in Rust:
-CRC-64/XZ, the canonical Data-ID, 32/48-byte big-endian headers and the 64-position replay
-window, grown slice by slice with machine-checked evidence. It depends one way on the
-wire-format-agnostic `up-rust` core; `up-rust` never depends on this repository.
+CRC-64/XZ, bounded SHA-256, canonical Data-ID derivation with RFC 3986 / uProtocol authority
+validation, 32/48-byte big-endian headers, 64-position replay windows, and an `E2eEnvelope`
+adapter implementing `up_core::WireEnvelope` for direct composition with
+`up_core::wire::{encode_framed, decode_framed}`. It depends one way on the wire-format-agnostic
+`up-rust` core; `up-rust` never depends on this repository.
 
-**PRODUCTION = NO-GO · SILICON_QUALIFICATION = NO-GO · ASIL-B = NO-GO.** Emulation evidence is
-`QEMU_EMULATED_ONLY` and `PRODUCT_QUALIFICATION_PASS = false`. No qualified toolchain build, ECU
-silicon or safety case exists yet.
+> `PRODUCTION = NO-GO` · `SILICON_QUALIFICATION = NO-GO` · `ASIL-B = NO-GO` · `QEMU_EMULATED_ONLY` · `PRODUCT_QUALIFICATION_PASS = false`
+
+No qualified toolchain build, ECU silicon, or safety case exists yet.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `safety-core/` | Cargo workspace with `up-wire-e2e`: Rust Edition 2021, MSRV 1.88, `#![no_std]`, `#![forbid(unsafe_code)]`, its own `Cargo.lock`. Its only dependency is `up-core`, pinned to a full `up-rust` commit. Allocation-free Profile 1 framing, verification and replay protection. |
-| `proofs/` | Lean 4 refinement proofs of the Charon/Aeneas extraction of `safety-core` against the pinned `up-spec-lean4` specification. |
-| `verification/` | Slice manifests and adapters for the shared `up-verify-harness` toolbox. |
+| `safety-core/` | Cargo workspace with `up-wire-e2e`: Rust Edition 2021, MSRV 1.88.0 (`rust-toolchain.toml`), `#![no_std]`, `#![forbid(unsafe_code)]`, `dead_code`/`unreachable_pub`/`clippy::cast_*` denied, its own `Cargo.lock`. Its only dependency is `up-core`, pinned to a full `up-rust` commit. |
+| `proofs/` | Lean 4 (`v4.36.0`) refinement proofs of the stock Charon/Aeneas extraction (`UpWireE2e`) against live pinned `up-spec-lean4` `v0.12.0` (`proofs/SPEC_PIN.json`), with `autoImplicit = false` and `relaxedAutoImplicit = false`. |
+| `verification/elf/` | Bare-metal `probe.rs` and `smoke.rs` entrypoints audited by `up-elf-check` across all 5 embedded targets under a `4096 B` stack budget (`QEMU_EMULATED_ONLY`). |
+| `.github/workflows/ci.yml` | Stock Rust + 5-ISA ELF/QEMU CI via `up-verify-harness/rust-stock.yml` and Lean proof verification (`lake --no-cache --wfail build`, `up-lean-check`, `nanoda_bin`, `lake check --paranoid`). |
 
 ## Use
 
 A sender builds a checked `SequenceStamp` and seals a header with `E2eProfile1::protect_origin` or
-`protect_reply`. A receiver keeps one `ReplayWindow` per sender and calls `admit`, which verifies
-the frame before it touches the window and returns the payload borrowed from the frame.
-[`tests/caller_workflows.rs`](safety-core/crates/up-wire-e2e/tests/caller_workflows.rs) shows five
-complete callers.
+`protect_reply`, or wraps the operation in `E2eEnvelope` to compose directly with
+`up_core::wire::encode_framed` and `decode_framed`. A receiver keeps one `ReplayWindow` per sender
+and calls `admit`, which verifies the frame before touching the window and returns the payload
+borrowed from the frame.
+[`tests/caller_workflows.rs`](safety-core/crates/up-wire-e2e/tests/caller_workflows.rs) shows
+end-to-end caller workflows including framed `WireEnvelope` round-trips.
 
 ## Verification
 
-Each slice is checked by `up-verify-harness` `verify_slice.sh`: workspace boundaries, `cargo fmt`,
-Clippy with `-D warnings`, tests and doctests, MSRV 1.88, Miri on four targets, the Charon →
-Aeneas → Lean proof gate with `leanchecker --fresh` and a kernel axiom sweep, a differential
-oracle against the Lean specification with the primary production mutant (`oracle/mutant.patch`),
-and a target ELF audit with QEMU smoke runs (`QEMU_EMULATED_ONLY` on Thumb-2 and RV32; no Armv8-R
-emulation claimed). Five additional production mutants live alongside `oracle/mutant.patch` and are
-checked as supplemental field-aware runs.
+CI runs stock tools only:
+
+* **Rust (`rust-stock.yml`):** `rustfmt --check`, `cargo clippy --locked --all-targets -- -D warnings`
+  (default and `--no-default-features`), `cargo test --locked`, `cargo doc --no-deps` with
+  `-D warnings`, `cargo deny --locked --config deny.toml check`, and 5-ISA bare-metal
+  `up-elf-check` (`thumbv7em`, `riscv32imac`, `aarch64`, `armv7r`, `armv8r`) with `4096 B` stack
+  budget and QEMU smoke execution (`QEMU_EMULATED_ONLY`).
+* **Lean (`lean` job):** verifies `proofs/SPEC_PIN.json` against the checked-out `up-spec-lean4`
+  `v0.12.0` commit, builds `UpWireE2eCoreAllProofs` and `UpWireE2eCore.Witness` with
+  `lake --no-cache --wfail build`, audits proof coverage and soundness with `up-lean-check proofs`,
+  replays all exported roots in `nanoda_bin` (`unpermitted_axiom_hard_error: true`), and runs
+  `lake check --from-export ... --paranoid`.

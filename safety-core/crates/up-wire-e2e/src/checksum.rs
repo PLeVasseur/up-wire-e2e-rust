@@ -2,10 +2,16 @@
 //! Reflected CRC-64/XZ, internal big-endian field codecs, and SHA-256 helpers.
 //!
 //! Corresponds to `UPProtocol.Spec.Safety.Checksum`, `UPProtocol.Spec.Wires.Profile`,
-//! and `UPProtocol.Spec.Wires.Identity.sha256`.
+//! and `UPProtocol.Spec.Basics.Identity.sha256`.
 
 /// Reflected CRC-64/XZ feedback polynomial (`0xc96c_5795_d787_0f42`).
 pub const CRC64_XZ_POLYNOMIAL: u64 = 0xc96c_5795_d787_0f42;
+
+/// Maximum FIPS 180-4 SHA-256 input length in octets (`2^61 - 1`).
+///
+/// Inputs of `2^61` octets or more have a bit length of at least `2^64`, which
+/// cannot be represented in the 64-bit big-endian FIPS 180-4 length trailer.
+pub const SHA256_MAX_BYTES: u64 = 0x1fff_ffff_ffff_ffff;
 
 /// All 64 bits set (`u64::MAX`): the CRC-64/XZ initial register and final XOR mask.
 ///
@@ -93,71 +99,111 @@ const SHA256_ROUND_CONSTANTS: [u32; 64] = [
     0xc671_78f2,
 ];
 
+/// Widen `usize` to `u64`. Exact because `lib.rs` permits only 32-bit and 64-bit targets.
+#[must_use]
+#[inline]
+pub(crate) const fn usize_to_u64(value: usize) -> u64 {
+    value as u64
+}
+
+/// Lossless `const` widening from `u8` to `u64`.
+#[must_use]
+#[inline]
+pub(crate) const fn u8_to_u64(value: u8) -> u64 {
+    u64::from_be_bytes([0, 0, 0, 0, 0, 0, 0, value])
+}
+
+/// Lossless `const` widening from `u32` to `u64`.
+#[must_use]
+#[inline]
+pub(crate) const fn u32_to_u64(value: u32) -> u64 {
+    let [b0, b1, b2, b3] = value.to_be_bytes();
+    u64::from_be_bytes([0, 0, 0, 0, b0, b1, b2, b3])
+}
+
+/// Low 8 bits of a `u64` without a narrowing `as` cast.
+#[must_use]
+#[inline]
+pub(crate) const fn u64_low_u8(value: u64) -> u8 {
+    let [_, _, _, _, _, _, _, b7] = value.to_be_bytes();
+    b7
+}
+
+/// Low 32 bits of a `u64` without a narrowing `as` cast.
+#[must_use]
+#[inline]
+pub(crate) const fn u64_low_u32(value: u64) -> u32 {
+    let [_, _, _, _, b4, b5, b6, b7] = value.to_be_bytes();
+    u32::from_be_bytes([b4, b5, b6, b7])
+}
+
+/// Low 8 bits of a `u128` without a narrowing `as` cast.
+#[must_use]
+#[inline]
+pub(crate) const fn u128_low_u8(value: u128) -> u8 {
+    let [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, b15] = value.to_be_bytes();
+    b15
+}
+
+/// Low 16 bits of a `u128` without a narrowing `as` cast.
+#[must_use]
+#[inline]
+pub(crate) const fn u128_low_u16(value: u128) -> u16 {
+    let [_, _, _, _, _, _, _, _, _, _, _, _, _, _, b14, b15] = value.to_be_bytes();
+    u16::from_be_bytes([b14, b15])
+}
+
+/// Low 32 bits of a `u128` without a narrowing `as` cast.
+#[must_use]
+#[inline]
+pub(crate) const fn u128_low_u32(value: u128) -> u32 {
+    let [_, _, _, _, _, _, _, _, _, _, _, _, b12, b13, b14, b15] = value.to_be_bytes();
+    u32::from_be_bytes([b12, b13, b14, b15])
+}
+
+/// Low 64 bits of a `u128` without a narrowing `as` cast.
+#[must_use]
+#[inline]
+pub(crate) const fn u128_low_u64(value: u128) -> u64 {
+    let [_, _, _, _, _, _, _, _, b8, b9, b10, b11, b12, b13, b14, b15] = value.to_be_bytes();
+    u64::from_be_bytes([b8, b9, b10, b11, b12, b13, b14, b15])
+}
+
 /// Encode a 16-bit unsigned integer in big-endian byte order (`Wires.writeBE 2`).
 #[must_use]
 #[inline]
 pub(crate) const fn encode_u16_big_endian(value: u16) -> [u8; 2] {
-    [(value >> 8) as u8, value as u8]
+    value.to_be_bytes()
 }
 
 /// Encode a 32-bit unsigned integer in big-endian byte order (`Wires.writeBE 4`).
 #[must_use]
 #[inline]
 pub(crate) const fn encode_u32_big_endian(value: u32) -> [u8; 4] {
-    [
-        (value >> 24) as u8,
-        (value >> 16) as u8,
-        (value >> 8) as u8,
-        value as u8,
-    ]
+    value.to_be_bytes()
 }
 
 /// Encode the low 48 bits of `value` in big-endian byte order (`Wires.writeBE 6`).
 #[must_use]
 #[inline]
 pub(crate) const fn encode_u48_big_endian(value: u64) -> [u8; 6] {
-    [
-        (value >> 40) as u8,
-        (value >> 32) as u8,
-        (value >> 24) as u8,
-        (value >> 16) as u8,
-        (value >> 8) as u8,
-        value as u8,
-    ]
+    let [_, _, b2, b3, b4, b5, b6, b7] = value.to_be_bytes();
+    [b2, b3, b4, b5, b6, b7]
 }
 
 /// Encode a 64-bit unsigned integer in big-endian byte order (`Safety.bigEndian 8`).
 #[must_use]
 #[inline]
 pub(crate) const fn encode_u64_big_endian(value: u64) -> [u8; 8] {
-    [
-        (value >> 56) as u8,
-        (value >> 48) as u8,
-        (value >> 40) as u8,
-        (value >> 32) as u8,
-        (value >> 24) as u8,
-        (value >> 16) as u8,
-        (value >> 8) as u8,
-        value as u8,
-    ]
+    value.to_be_bytes()
 }
 
 /// Encode the low 80 bits of `value` in big-endian byte order (`Wires.writeBE 10`).
 #[must_use]
 #[inline]
 pub(crate) const fn encode_u80_big_endian(value: u128) -> [u8; 10] {
-    [
-        (value >> 72) as u8,
-        (value >> 64) as u8,
-        (value >> 56) as u8,
-        (value >> 48) as u8,
-        (value >> 40) as u8,
-        (value >> 32) as u8,
-        (value >> 24) as u8,
-        (value >> 16) as u8,
-        (value >> 8) as u8,
-        value as u8,
-    ]
+    let [_, _, _, _, _, _, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] = value.to_be_bytes();
+    [b6, b7, b8, b9, b10, b11, b12, b13, b14, b15]
 }
 
 /// Read an unsigned big-endian field at `offset` with `width` octets (`E2E.field`).
@@ -175,7 +221,7 @@ pub(crate) fn read_big_endian_field(frame: &[u8], offset: usize, width: usize) -
     while idx < width {
         match tail.get(idx) {
             Some(&octet) => {
-                acc = acc.wrapping_mul(256).wrapping_add(octet as u128);
+                acc = acc.wrapping_mul(256).wrapping_add(u128::from(octet));
                 idx = idx.saturating_add(1);
             }
             None => return acc,
@@ -212,7 +258,7 @@ impl Crc64Xz {
     #[must_use]
     #[inline]
     pub const fn feed_byte(reg: u64, octet: u8) -> u64 {
-        let mut state = reg ^ (octet as u64);
+        let mut state = reg ^ u8_to_u64(octet);
         let mut bits: u64 = 8;
         while bits > 0 {
             state = Self::step_bit(state);
@@ -403,7 +449,7 @@ fn sha256_majority(a_word: u32, b_word: u32, c_word: u32) -> u32 {
 }
 
 fn sha256_word_at(block: &[u8], offset: usize) -> u32 {
-    read_big_endian_field(block, offset, 4) as u32
+    u128_low_u32(read_big_endian_field(block, offset, 4))
 }
 
 /// Compress one 64-byte SHA-256 block using a 16-word sliding schedule.
@@ -536,18 +582,25 @@ fn sha256_finish(state: &[u32; 8], tail: &[u8], bit_len: u64) -> [u8; 32] {
 
 /// Compute SHA-256 over `bytes` (`UPProtocol.Wires.E2E.sha256`).
 ///
+/// Returns `None` if `bytes.len() > SHA256_MAX_BYTES` (`>= 2^61` octets), refusing inputs
+/// whose bit length would overflow the 64-bit FIPS 180-4 length trailer.
+///
 /// # Examples
 ///
 /// ```
 /// use up_wire_e2e::sha256;
 ///
-/// let digest = sha256(b"abc");
+/// let digest = sha256(b"abc").expect("short input fits in 64-bit bit length");
 /// assert_eq!(digest[..4], [0xba, 0x78, 0x16, 0xbf]);
 /// assert_eq!(digest[28..], [0xf2, 0x00, 0x15, 0xad]);
 /// ```
 #[must_use]
-pub fn sha256(bytes: &[u8]) -> [u8; 32] {
+pub fn sha256(bytes: &[u8]) -> Option<[u8; 32]> {
     let total = bytes.len();
+    let bit_len = match usize_to_u64(total).checked_mul(8) {
+        Some(bits) => bits,
+        None => return None,
+    };
     let full_blocks = total >> 6;
     let mut state = SHA256_INITIAL_WORDS;
     let mut block_idx: usize = 0;
@@ -555,9 +608,8 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
         state = sha256_compress_at(&state, bytes, block_idx << 6);
         block_idx = block_idx.saturating_add(1);
     }
-    let bit_len = (total as u64).wrapping_mul(8);
     match bytes.get(full_blocks << 6..) {
-        Some(tail) => sha256_finish(&state, tail, bit_len),
-        None => sha256_finish(&state, &[], bit_len),
+        Some(tail) => Some(sha256_finish(&state, tail, bit_len)),
+        None => Some(sha256_finish(&state, &[], bit_len)),
     }
 }
