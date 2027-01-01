@@ -10,7 +10,7 @@ use crate::data_id::{
     CanonicalEndpoint, DataId, DataIdError, DataIdTuple, EndpointError, RouteResources,
     MAX_TUPLE_OCTETS,
 };
-use crate::profile1::{E2eError, E2eProfile1, FrameKind, OriginKind, ProtectedHeader};
+use crate::profile1::{CoveredSpan, E2eError, E2eProfile1, FrameKind, OriginKind, ProtectedHeader};
 use crate::{
     E2eEnvelope, EchoError, Incarnation, RefusalKind, ReplayRefusal, ReplayRoute, ReplayWindow,
     ReplyDescriptor, ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp, StartMillis,
@@ -491,6 +491,7 @@ fn e2e_error_status_codes_and_envelope_edges() {
         E2eError::InvalidResultCode,
         E2eError::InvalidStatusCode,
         E2eError::InvalidRefusalCode,
+        E2eError::InvalidSpan,
     ] {
         assert!(!err.to_status_code().is_ok());
     }
@@ -523,4 +524,398 @@ fn verified_kind_error(expected: &ReplyExpectation) -> Result<(), EchoError> {
     let verified = E2eProfile1::verify_serialized(FrameKind::Topic, id, &[id], header.as_bytes())
         .expect("verify topic");
     verified.check_echo(expected)
+}
+
+#[test]
+fn profile1_multi_span_adjacent_matches_contiguous_vectors() {
+    let topic_id = DataId::new(0x1122_3344);
+    let client_id = DataId::new(0x99aa_bbcc);
+    let server_id = DataId::new(0x5566_7788);
+    let st = stamp(42, 1000, 0xabcd_ef01);
+    let payload = b"123456789";
+
+    // Every 2-way adjacent split across Topic, Request, and Response yields byte-identical headers.
+    let contiguous_topic =
+        E2eProfile1::protect_origin(OriginKind::Topic, topic_id, st, payload).expect("topic");
+    let contiguous_req =
+        E2eProfile1::protect_origin(OriginKind::Request, client_id, st, payload).expect("req");
+    let reply_desc = ReplyDescriptor {
+        server_id,
+        client_id,
+        sent_stamp: st,
+        outcome: ReplyOutcome::Value,
+    };
+    let contiguous_rsp = E2eProfile1::protect_reply(&reply_desc, payload).expect("rsp");
+
+    for split in 0..=payload.len() {
+        let spans = [
+            CoveredSpan {
+                offset: 0,
+                len: split,
+            },
+            CoveredSpan {
+                offset: split,
+                len: payload.len() - split,
+            },
+        ];
+
+        let h_topic =
+            E2eProfile1::protect_origin_spans(OriginKind::Topic, topic_id, st, payload, &spans)
+                .expect("topic spans");
+        assert_eq!(h_topic.as_bytes(), contiguous_topic.as_bytes());
+        assert_eq!(h_topic.stored_crc(), contiguous_topic.stored_crc());
+
+        let mut frame = [0u8; 64];
+        let len = assemble(&h_topic, payload, &mut frame);
+        let slice = &frame[..len];
+        // Cross-verify contiguous <-> multi-span.
+        let v_contig =
+            E2eProfile1::verify_serialized(FrameKind::Topic, topic_id, &[topic_id], slice)
+                .expect("contig verify");
+        assert_eq!(v_contig.payload(), payload);
+        let v_spans =
+            E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &[topic_id], slice, &spans)
+                .expect("span verify");
+        assert_eq!(v_spans.span_count(), 2);
+        assert_eq!(v_spans.span(0), Some(&payload[..split]));
+        assert_eq!(v_spans.span(1), Some(&payload[split..]));
+        assert_eq!(v_spans.span(2), None);
+
+        let h_req =
+            E2eProfile1::protect_origin_spans(OriginKind::Request, client_id, st, payload, &spans)
+                .expect("req spans");
+        assert_eq!(h_req.as_bytes(), contiguous_req.as_bytes());
+        assert_eq!(h_req.stored_crc(), contiguous_req.stored_crc());
+        let rlen = assemble(&h_req, payload, &mut frame);
+        let v_req = E2eProfile1::verify_spans(
+            FrameKind::Request,
+            client_id,
+            &[client_id],
+            &frame[..rlen],
+            &spans,
+        )
+        .expect("req span verify");
+        assert_eq!(v_req.stamp(), st);
+        assert_eq!(v_req.span(0), Some(&payload[..split]));
+        assert_eq!(v_req.span(1), Some(&payload[split..]));
+
+        let h_rsp =
+            E2eProfile1::protect_reply_spans(&reply_desc, payload, &spans).expect("rsp spans");
+        assert_eq!(h_rsp.as_bytes(), contiguous_rsp.as_bytes());
+        assert_eq!(h_rsp.stored_crc(), contiguous_rsp.stored_crc());
+        let slen = assemble(&h_rsp, payload, &mut frame);
+        let v_rsp = E2eProfile1::verify_spans(
+            FrameKind::Response,
+            server_id,
+            &[server_id],
+            &frame[..slen],
+            &spans,
+        )
+        .expect("rsp span verify");
+        assert_eq!(v_rsp.reply_outcome(), Some(ReplyOutcome::Value));
+        assert_eq!(
+            v_rsp.check_echo(&ReplyExpectation {
+                client_id,
+                sent_stamp: st,
+                outer_commstatus: UStatusCode::OK,
+            }),
+            Ok(())
+        );
+    }
+
+    // 3-way adjacent split and empty spans also match contiguous headers.
+    let tri = [
+        CoveredSpan { offset: 0, len: 2 },
+        CoveredSpan { offset: 2, len: 3 },
+        CoveredSpan { offset: 5, len: 4 },
+    ];
+    let h_tri = E2eProfile1::protect_origin_spans(OriginKind::Topic, topic_id, st, payload, &tri)
+        .expect("tri spans");
+    assert_eq!(h_tri.as_bytes(), contiguous_topic.as_bytes());
+
+    let empty_contig =
+        E2eProfile1::protect_origin(OriginKind::Topic, topic_id, st, b"").expect("empty contig");
+    let empty_none = E2eProfile1::protect_origin_spans(OriginKind::Topic, topic_id, st, b"", &[])
+        .expect("empty spans");
+    let empty_zero = E2eProfile1::protect_origin_spans(
+        OriginKind::Topic,
+        topic_id,
+        st,
+        b"",
+        &[CoveredSpan { offset: 0, len: 0 }],
+    )
+    .expect("zero span");
+    assert_eq!(empty_none.as_bytes(), empty_contig.as_bytes());
+    assert_eq!(empty_zero.as_bytes(), empty_contig.as_bytes());
+}
+
+#[test]
+fn profile1_multi_span_non_adjacent_ignores_padding_and_catches_every_bit_flip() {
+    let topic_id = DataId::new(0x2233_4455);
+    let client_id = DataId::new(0x6677_8899);
+    let server_id = DataId::new(0xaabb_ccdd);
+    let declared = [topic_id, client_id, server_id];
+    let st = stamp(99, 5000, 0x1357_2468);
+
+    // 28-byte physical payload:
+    //   [0..4)   leading alignment gap (padding)
+    //   [4..8)   span 0 (covered)
+    //   [8..12)  internal padding gap
+    //   [12..18) span 1 (covered)
+    //   [18..20) internal padding gap
+    //   [20..24) span 2 (covered)
+    //   [24..28) trailing padding gap
+    let mut payload = [0u8; 28];
+    payload[0..4].copy_from_slice(&[0xaa, 0xbb, 0xcc, 0xdd]);
+    payload[4..8].copy_from_slice(b"SPAN");
+    payload[8..12].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+    payload[12..18].copy_from_slice(b"MIDDLE");
+    payload[18..20].copy_from_slice(&[0x11, 0x22]);
+    payload[20..24].copy_from_slice(b"TAIL");
+    payload[24..28].copy_from_slice(&[0xfe, 0xed, 0xfa, 0xce]);
+
+    let spans = [
+        CoveredSpan { offset: 4, len: 4 },
+        CoveredSpan { offset: 12, len: 6 },
+        CoveredSpan { offset: 20, len: 4 },
+    ];
+    let padding_ranges = [0..4usize, 8..12, 18..20, 24..28];
+    let covered_ranges = [4..8usize, 12..18, 20..24];
+
+    let hdr = E2eProfile1::protect_origin_spans(OriginKind::Topic, topic_id, st, &payload, &spans)
+        .expect("protect non-adjacent topic");
+    assert_eq!(hdr.declared_extent(), 32 + 28);
+
+    // Independent mathematical reference CRC over front ++ span0 ++ span1 ++ span2.
+    let expected_crc = Crc64Xz::initial()
+        .update(&hdr.as_bytes()[..24])
+        .update(b"SPAN")
+        .update(b"MIDDLE")
+        .update(b"TAIL")
+        .finalize();
+    assert_eq!(hdr.stored_crc(), expected_crc);
+
+    let mut frame = [0u8; 60];
+    let len = assemble(&hdr, &payload, &mut frame);
+    assert_eq!(len, 60);
+
+    let verified = E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &declared, &frame, &spans)
+        .expect("verify non-adjacent");
+    assert_eq!(verified.frame_kind(), FrameKind::Topic);
+    assert_eq!(verified.data_id(), topic_id);
+    assert_eq!(verified.stamp(), st);
+    assert_eq!(verified.reply_outcome(), None);
+    assert_eq!(verified.span_count(), 3);
+    assert_eq!(verified.span(0), Some(&b"SPAN"[..]));
+    assert_eq!(verified.span(1), Some(&b"MIDDLE"[..]));
+    assert_eq!(verified.span(2), Some(&b"TAIL"[..]));
+    assert_eq!(verified.span(3), None);
+
+    // Arbitrary padding mutations leave both protect CRC and verify verdict untouched.
+    for pad_fill in [0x00u8, 0xff, 0x5a, 0xa5] {
+        let mut alt_payload = payload;
+        let mut alt_frame = frame;
+        for range in &padding_ranges {
+            for pos in range.clone() {
+                alt_payload[pos] = pad_fill;
+                alt_frame[32 + pos] = pad_fill;
+            }
+        }
+        let alt_hdr = E2eProfile1::protect_origin_spans(
+            OriginKind::Topic,
+            topic_id,
+            st,
+            &alt_payload,
+            &spans,
+        )
+        .expect("protect alt padding");
+        assert_eq!(alt_hdr.as_bytes(), hdr.as_bytes());
+        let alt_v =
+            E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &declared, &alt_frame, &spans)
+                .expect("verify alt padding");
+        assert_eq!(alt_v.span(0), Some(&b"SPAN"[..]));
+        assert_eq!(alt_v.span(1), Some(&b"MIDDLE"[..]));
+        assert_eq!(alt_v.span(2), Some(&b"TAIL"[..]));
+    }
+
+    // Mutating each individual padding byte still passes.
+    for range in &padding_ranges {
+        for pos in range.clone() {
+            let mut alt_frame = frame;
+            alt_frame[32 + pos] ^= 0xff;
+            assert!(
+                E2eProfile1::check_integrity_spans(FrameKind::Topic, &alt_frame, &spans).is_ok()
+            );
+            assert!(E2eProfile1::verify_spans(
+                FrameKind::Topic,
+                topic_id,
+                &declared,
+                &alt_frame,
+                &spans
+            )
+            .is_ok());
+        }
+    }
+
+    // Flipping ANY 1 bit in ANY header byte or ANY covered span byte MUST fail with Corrupt.
+    for hdr_pos in 0..32usize {
+        for bit in 0..8u8 {
+            let mut bad = frame;
+            bad[hdr_pos] ^= 1u8 << bit;
+            assert_eq!(
+                E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &declared, &bad, &spans),
+                Err(E2eError::Corrupt)
+            );
+        }
+    }
+    for range in &covered_ranges {
+        for pos in range.clone() {
+            for bit in 0..8u8 {
+                let mut bad = frame;
+                bad[32 + pos] ^= 1u8 << bit;
+                assert_eq!(
+                    E2eProfile1::check_integrity_spans(FrameKind::Topic, &bad, &spans),
+                    Err(E2eError::Corrupt)
+                );
+                // Corrupt-first precedence even with empty declared set and wrong expected ID.
+                assert_eq!(
+                    E2eProfile1::verify_spans(FrameKind::Topic, DataId::new(0), &[], &bad, &spans),
+                    Err(E2eError::Corrupt)
+                );
+            }
+        }
+    }
+
+    // Identity faults after valid multi-span CRC.
+    assert_eq!(
+        E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &[client_id], &frame, &spans),
+        Err(E2eError::UndeclaredId)
+    );
+    assert_eq!(
+        E2eProfile1::verify_spans(FrameKind::Topic, client_id, &declared, &frame, &spans),
+        Err(E2eError::IdentityMismatch)
+    );
+
+    // Non-adjacent spans on RPC Response with echo check and padding mutation.
+    let refused = RefusalCode::from_code(UCode::Aborted).expect("refusal");
+    let reply_desc = ReplyDescriptor {
+        server_id,
+        client_id,
+        sent_stamp: st,
+        outcome: ReplyOutcome::Failed(refused),
+    };
+    let rsp_hdr =
+        E2eProfile1::protect_reply_spans(&reply_desc, &payload, &spans).expect("protect reply");
+    assert_eq!(rsp_hdr.declared_extent(), 48 + 28);
+    let mut rsp_frame = [0u8; 76];
+    let rsp_len = assemble(&rsp_hdr, &payload, &mut rsp_frame);
+    assert_eq!(rsp_len, 76);
+    // Flip padding in response frame; verify & echo still pass.
+    rsp_frame[48 + 9] ^= 0x55;
+    let rsp_v = E2eProfile1::verify_spans(
+        FrameKind::Response,
+        server_id,
+        &declared,
+        &rsp_frame,
+        &spans,
+    )
+    .expect("verify reply spans");
+    assert_eq!(rsp_v.reply_outcome(), Some(ReplyOutcome::Failed(refused)));
+    assert_eq!(
+        rsp_v.check_echo(&ReplyExpectation {
+            client_id,
+            sent_stamp: st,
+            outer_commstatus: UStatusCode::ABORTED,
+        }),
+        Ok(())
+    );
+    // Flip covered span 2 in response frame -> Corrupt.
+    rsp_frame[48 + 22] ^= 0x04;
+    assert_eq!(
+        E2eProfile1::verify_spans(
+            FrameKind::Response,
+            server_id,
+            &declared,
+            &rsp_frame,
+            &spans
+        ),
+        Err(E2eError::Corrupt)
+    );
+}
+
+#[test]
+fn profile1_multi_span_rejects_invalid_overlapping_and_oob_spans() {
+    let id = DataId::new(0x0102_0304);
+    let st = stamp(7, 10, 1);
+    let payload = [0x11u8; 16];
+    let reply_desc = ReplyDescriptor {
+        server_id: id,
+        client_id: id,
+        sent_stamp: st,
+        outcome: ReplyOutcome::Value,
+    };
+
+    let bad_span_sets: &[&[CoveredSpan]] = &[
+        // Past end of payload.
+        &[CoveredSpan { offset: 12, len: 5 }],
+        &[CoveredSpan { offset: 17, len: 0 }],
+        // Overflow offset + len.
+        &[CoveredSpan {
+            offset: usize::MAX,
+            len: 1,
+        }],
+        &[CoveredSpan {
+            offset: 1,
+            len: usize::MAX,
+        }],
+        // Overlapping spans.
+        &[
+            CoveredSpan { offset: 0, len: 6 },
+            CoveredSpan { offset: 5, len: 4 },
+        ],
+        // Out-of-order spans.
+        &[
+            CoveredSpan { offset: 8, len: 4 },
+            CoveredSpan { offset: 0, len: 4 },
+        ],
+    ];
+
+    let valid_hdr = E2eProfile1::protect_origin(OriginKind::Topic, id, st, &payload).expect("ok");
+    let mut frame = [0u8; 48];
+    let len = assemble(&valid_hdr, &payload, &mut frame);
+
+    for &bad in bad_span_sets {
+        assert_eq!(
+            E2eProfile1::protect_origin_spans(OriginKind::Topic, id, st, &payload, bad),
+            Err(E2eError::InvalidSpan)
+        );
+        assert_eq!(
+            E2eProfile1::protect_origin_spans(OriginKind::Request, id, st, &payload, bad),
+            Err(E2eError::InvalidSpan)
+        );
+        assert_eq!(
+            E2eProfile1::protect_reply_spans(&reply_desc, &payload, bad),
+            Err(E2eError::InvalidSpan)
+        );
+        assert_eq!(
+            E2eProfile1::check_integrity_spans(FrameKind::Topic, &frame[..len], bad),
+            Err(E2eError::Corrupt)
+        );
+        assert_eq!(
+            E2eProfile1::verify_spans(FrameKind::Topic, id, &[id], &frame[..len], bad),
+            Err(E2eError::Corrupt)
+        );
+    }
+
+    // Truncated frame fails closed with Corrupt.
+    assert_eq!(
+        E2eProfile1::verify_spans(
+            FrameKind::Topic,
+            id,
+            &[id],
+            &frame[..31],
+            &[CoveredSpan { offset: 0, len: 4 }],
+        ),
+        Err(E2eError::Corrupt)
+    );
 }

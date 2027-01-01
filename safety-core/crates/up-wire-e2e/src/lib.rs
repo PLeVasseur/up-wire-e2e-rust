@@ -63,7 +63,8 @@ pub use data_id::{
 };
 pub use envelope::{E2eEnvelope, EnvelopeMode};
 pub use profile1::{
-    CoveredFrame, E2eError, E2eProfile1, FrameKind, OriginKind, ProtectedHeader, VerifiedPayload,
+    CoveredFrame, CoveredSpan, E2eError, E2eProfile1, FrameKind, OriginKind, ProtectedHeader,
+    VerifiedPayload, VerifiedSpans,
 };
 pub use replay::{
     AdmitError, AdmittedFrame, ReplayDelivery, ReplayRefusal, ReplayRoute, ReplayWindow,

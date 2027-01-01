@@ -923,6 +923,7 @@ def absErrorCode : profile1.E2eError → UCode
   | .InvalidResultCode => .invalidArgument
   | .InvalidStatusCode => .invalidArgument
   | .InvalidRefusalCode => .invalidArgument
+  | .InvalidSpan => .invalidArgument
 
 theorem absErrorCode_ne_ok (e : profile1.E2eError) : absErrorCode e ≠ .ok := by
   cases e <;> decide
@@ -976,5 +977,668 @@ theorem e2e_error_to_status_code_spec (e : profile1.E2eError) :
       up_core.status.UStatusCode.impl.from_code,
       up_core.status.UCode.impl.to_i32, bind_ok, WP.spec_ok, UCode.toNat] <;>
     decide
+
+/-! ### Multi-span Profile 1 coverage, protection, and verification -/
+
+/-- Whether `spans` are in ascending non-overlapping order within `bs` starting at `cursor`. -/
+def spansValid (bs : Bytes) : Nat → List profile1.CoveredSpan → Bool
+  | _, [] => true
+  | cursor, s :: rest =>
+    decide (cursor ≤ s.offset.val ∧ s.offset.val + s.len.val ≤ bs.length) &&
+      spansValid bs (s.offset.val + s.len.val) rest
+
+/-- Concatenation of the covered span slices of `bs` in order (padding bytes outside spans excluded). -/
+def coveredSpansBytes (bs : Bytes) (spans : List profile1.CoveredSpan) : Bytes :=
+  spans.flatMap fun s => (bs.drop s.offset.val).take s.len.val
+
+@[step]
+theorem span_slice_spec (payload : Slice U8) (span : profile1.CoveredSpan) :
+    profile1.span_slice payload span ⦃ r =>
+      match r with
+      | some s =>
+          span.offset.val + span.len.val ≤ (oct payload).length ∧
+          oct s = ((oct payload).drop span.offset.val).take span.len.val
+      | none => ¬ (span.offset.val + span.len.val ≤ (oct payload).length) ⦄ := by
+  unfold profile1.span_slice
+  simp only [core.slice.Slice.get,
+    core.slice.index.SliceIndexRangeFromUsizeSlice.get,
+    core.slice.index.SliceIndexRangeToUsizeSlice.get, oct_len]
+  split
+  · rename_i h1
+    simp only [bind_ok]
+    have hdrop_len : (payload.drop span.offset).length = payload.val.length - span.offset.val := by
+      simp [Slice.drop, Slice.length]
+    split
+    · rename_i h2
+      simp only [WP.spec_ok]
+      have hle : span.offset.val + span.len.val ≤ payload.val.length := by
+        simp [Slice.length] at h1
+        rw [hdrop_len] at h2
+        omega
+      refine ⟨hle, ?_⟩
+      rw [oct_take _ _ (by rw [← Slice.length, hdrop_len]; omega), oct_drop]
+    · rename_i h2
+      simp only [WP.spec_ok]
+      simp [Slice.length] at h1
+      rw [hdrop_len] at h2
+      omega
+  · rename_i h1
+    simp only [bind_ok, WP.spec_ok]
+    simp [Slice.length] at h1
+    omega
+
+theorem fold_covered_spans_unfold (payload : Slice U8) (spans : Slice profile1.CoveredSpan)
+    (idx : Usize) (crc : checksum.Crc64Xz) (cursor : Usize) :
+    profile1.fold_covered_spans_loop idx payload spans crc cursor = (do
+      let cf ← profile1.fold_covered_spans_loop.body payload spans idx crc cursor
+      match cf with
+      | ControlFlow.cont (i', c', cur') =>
+          profile1.fold_covered_spans_loop i' payload spans c' cur'
+      | ControlFlow.done r => ok r) := by
+  rw [profile1.fold_covered_spans_loop, loop.eq_1]
+  congr 1
+  funext z
+  rcases z with ⟨i', c', cur'⟩ | r <;> rfl
+
+theorem fold_covered_spans_loop_spec (payload : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    ∀ (k : Nat) (idx : Usize) (crc : checksum.Crc64Xz) (cursor : Usize),
+      spans.val.length - idx.val = k →
+      profile1.fold_covered_spans_loop idx payload spans crc cursor ⦃ r =>
+        match r with
+        | some out =>
+            spansValid (oct payload) cursor.val (spans.val.drop idx.val) = true ∧
+            out.bv = (coveredSpansBytes (oct payload) (spans.val.drop idx.val)).foldl
+              E2E.feed crc.register.bv ^^^ 0xffffffffffffffff#64
+        | none => spansValid (oct payload) cursor.val (spans.val.drop idx.val) = false ⦄
+  | 0, idx, crc, cursor, hk => by
+    have hi : spans.val.length ≤ idx.val := by omega
+    rw [fold_covered_spans_unfold]
+    simp only [profile1.fold_covered_spans_loop.body, core.slice.Slice.get,
+      core.slice.index.Usize.get, Slice.getElem?_Usize_eq, List.getElem?_eq_none hi, bind_ok]
+    step with crc_finalize_spec crc as ⟨out, hout⟩
+    rw [List.drop_eq_nil_of_le hi]
+    simp [spansValid, coveredSpansBytes, hout]
+  | k + 1, idx, crc, cursor, hk => by
+    have hi : idx.val < spans.val.length := by omega
+    rw [fold_covered_spans_unfold]
+    simp only [profile1.fold_covered_spans_loop.body, core.slice.Slice.get,
+      core.slice.index.Usize.get, Slice.getElem?_Usize_eq, List.getElem?_eq_getElem hi, bind_ok]
+    have hdrop : spans.val.drop idx.val = spans.val[idx.val] :: spans.val.drop (idx.val + 1) :=
+      List.drop_eq_getElem_cons hi
+    split
+    · rename_i hlt
+      have hnot : ¬ cursor.val ≤ (spans.val[idx.val]'hi).offset.val := by scalar_tac
+      simp only [bind_ok, WP.spec_ok, hdrop, spansValid, hnot, false_and, decide_false, Bool.false_and]
+    · rename_i hge
+      have hcur : cursor.val ≤ (spans.val[idx.val]'hi).offset.val := by scalar_tac
+      step with span_slice_spec payload (spans.val[idx.val]'hi) as ⟨o, ho⟩
+      rcases o with _ | bytes
+      · simp only at ho
+        simp only [bind_ok, WP.spec_ok, hdrop, spansValid, ho, and_false, decide_false, Bool.false_and]
+      · obtain ⟨hbound, hbytes⟩ := ho
+        step with crc_update_spec crc bytes as ⟨crc1, hcrc1⟩
+        simp only [lift, bind_ok]
+        have hcur_next : (core.num.Usize.saturating_add (spans.val[idx.val]'hi).offset
+            (spans.val[idx.val]'hi).len).val =
+            (spans.val[idx.val]'hi).offset.val + (spans.val[idx.val]'hi).len.val := by
+          change (UScalar.saturating_add _ _).val = _
+          rw [sat_add_val_of_le]
+          have hpl := slice_len_le_max payload
+          rw [oct_len] at hbound
+          rw [UScalar.max_USize_eq]; omega
+        have hidx_next := usize_succ idx spans.val.length hi (slice_len_le_max spans)
+        have ih := fold_covered_spans_loop_spec payload spans k
+          (core.num.Usize.saturating_add idx 1#usize) crc1
+          (core.num.Usize.saturating_add (spans.val[idx.val]'hi).offset (spans.val[idx.val]'hi).len)
+          (by omega)
+        rw [hidx_next, hcur_next] at ih
+        apply WP.spec_mono ih
+        intro r hr
+        rw [hdrop]
+        rcases r with _ | out
+        · simp only [spansValid, hcur, hbound, and_self, decide_true, Bool.true_and]
+          exact hr
+        · obtain ⟨hval, hbv⟩ := hr
+          refine ⟨?_, ?_⟩
+          · simp only [spansValid, hcur, hbound, and_self, decide_true, Bool.true_and]
+            exact hval
+          · simp only [coveredSpansBytes, List.flatMap_cons, List.foldl_append]
+            rw [hbv, hcrc1, hbytes]
+            rfl
+
+@[step]
+theorem fold_covered_spans_spec (front payload : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    profile1.fold_covered_spans front payload spans ⦃ r =>
+      match r with
+      | some out =>
+          spansValid (oct payload) 0 spans.val = true ∧
+          out.bv = E2E.crc (oct front ++ coveredSpansBytes (oct payload) spans.val)
+      | none => spansValid (oct payload) 0 spans.val = false ⦄ := by
+  unfold profile1.fold_covered_spans
+  step with crc_initial_spec as ⟨c0, hc0⟩
+  step with crc_update_spec c0 front as ⟨c1, hc1⟩
+  have hloop := fold_covered_spans_loop_spec payload spans spans.val.length 0#usize c1 0#usize (by simp)
+  apply WP.spec_mono hloop
+  intro r hr
+  rcases r with _ | out
+  · simpa using hr
+  · obtain ⟨hval, hbv⟩ := hr
+    simp only [UScalar.ofNatCore_val_eq, List.drop_zero] at hval hbv
+    refine ⟨hval, ?_⟩
+    simp only [E2E.crc, List.foldl_append]
+    rw [hbv, hc1, hc0]
+    rfl
+
+theorem header_crc_spans_spec (octets : Array U8 48#usize) (front_len : Usize)
+    (payload : Slice U8) (spans : Slice profile1.CoveredSpan) (hle : front_len.val ≤ 48) :
+    profile1.header_crc_spans octets front_len payload spans ⦃ r =>
+      match r with
+      | some out =>
+          spansValid (oct payload) 0 spans.val = true ∧
+          out.bv = E2E.crc ((octA octets).take front_len.val ++ coveredSpansBytes (oct payload) spans.val)
+      | none => spansValid (oct payload) 0 spans.val = false ⦄ := by
+  unfold profile1.header_crc_spans
+  simp only [lift, bind_ok, core.slice.Slice.get,
+    core.slice.index.SliceIndexRangeToUsizeSlice.get]
+  have h48 : front_len.val ≤ (Array.to_slice octets).length := by simp [Array.to_slice]; omega
+  simp only [h48, ↓reduceIte, bind_ok]
+  step with fold_covered_spans_spec as ⟨r, hr⟩
+  rw [oct_take _ _ h48, oct_to_slice] at hr
+  exact hr
+
+theorem seal_header_spans_spec (octets : Array U8 48#usize) (kind : profile1.FrameKind)
+    (payload : Slice U8) (spans : Slice profile1.CoveredSpan)
+    (front : Bytes) (hfl : front.length = E2E.headerSize (absFrameKind kind) - 8)
+    (hoct : octA octets = front ++ List.replicate (48 - front.length) 0) :
+    profile1.seal_header_spans { raw_octets := octets, header_kind := kind } payload spans ⦃ p =>
+      match p.1 with
+      | .Ok () =>
+          spansValid (oct payload) 0 spans.val = true ∧
+          p.2.header_kind = kind ∧
+          absProtectedHeader p.2 =
+            front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat
+      | .Err e =>
+          e = .InvalidSpan ∧ spansValid (oct payload) 0 spans.val = false ⦄ := by
+  unfold profile1.seal_header_spans
+  dsimp only
+  have hhs_le : E2E.headerSize (absFrameKind kind) ≤ 48 := headerSize_le_48 kind
+  have hhs_ge : 8 ≤ E2E.headerSize (absFrameKind kind) := by cases kind <;> decide
+  step with frame_kind_crc_offset_spec kind as ⟨front_len, hfront_len⟩
+  have hfl_eq : front_len.val = front.length := by omega
+  step with header_crc_spans_spec octets front_len payload spans (by omega) as ⟨o, ho⟩
+  have htake : (octA octets).take front_len.val = front := by
+    rw [hoct, hfl_eq, List.take_left' rfl]
+  rcases o with _ | c
+  · simp only [WP.spec_ok]
+    exact ⟨trivial, ho⟩
+  · obtain ⟨hval, hbv⟩ := ho
+    rw [htake] at hbv
+    step with encode_u64_big_endian_spec c as ⟨tag, htag⟩
+    simp only [lift, bind_ok, Array.to_slice_mut]
+    have hs' : oct (Array.to_slice octets) = front ++ List.replicate (48 - front.length) 0 := by
+      rw [oct_to_slice, hoct]
+    have htlen : (Array.to_slice tag).val.length = 8 := by simp [Array.to_slice]
+    step with write_append (Array.to_slice octets) (Array.to_slice tag) front_len front (48 - front.length)
+      hs' hfl_eq (by omega) as ⟨s2, hs2⟩
+    rw [oct_to_slice, htlen] at hs2
+    have htag_oct : octA tag = writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat := by
+      rw [octA, htag, map_bv_mk8]
+      change writeBE 8 c.bv.toNat = _; rw [hbv]
+    rw [htag_oct] at hs2
+    simp only [absProtectedHeader]
+    have hlen2 : s2.val.length = 48 := len_of_oct octets s2
+      (front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat)
+      (48 - front.length - 8) hs2 (by simp [writeBE_8]; omega)
+    rw [octA_from_slice _ _ hlen2, hs2]
+    have hfl8 : (front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat).length =
+        E2E.headerSize (absFrameKind kind) := by
+      simp [writeBE_8]; omega
+    rw [List.take_left' hfl8]
+    exact ⟨hval, rfl⟩
+
+theorem check_integrity_spans_spec (k : profile1.FrameKind) (f : Slice U8)
+    (spans : Slice profile1.CoveredSpan) :
+    profile1.E2eProfile1.impl.check_integrity_spans k f spans ⦃ r =>
+      let payload := (oct f).drop (E2E.headerSize (absFrameKind k))
+      let covered := coveredSpansBytes payload spans.val
+      match r with
+      | .Ok () =>
+          spansValid payload 0 spans.val = true ∧
+          E2E.integrity (absFrameKind k) (oct f) covered true = true
+      | .Err e =>
+          (spansValid payload 0 spans.val = false ∨
+            E2E.integrity (absFrameKind k) (oct f) covered true = false) ∧
+          absFault? e = some .corrupt ⦄ := by
+  unfold profile1.E2eProfile1.impl.check_integrity_spans
+  simp only
+  have hlen : (oct f).length = f.val.length := by simp [oct]
+  step as ⟨h, hh⟩
+  split
+  · rename_i h1
+    have : ¬ E2E.headerSize (absFrameKind k) ≤ f.val.length := by simp at h1; scalar_tac
+    simp [E2E.integrity, hlen, this, absFault?]
+  · rename_i h1
+    have hle : E2E.headerSize (absFrameKind k) ≤ f.val.length := by simp at h1; scalar_tac
+    step as ⟨a, ha⟩
+    step as ⟨a64, ha64⟩
+    step as ⟨l64, hl64⟩
+    have ha64' : a64.val = E2E.field (oct f) 4 4 := by
+      have hlt := field_lt (oct f) 4 4
+      rw [ha64, ha, Nat.mod_eq_of_lt (by norm_num at hlt ⊢; omega)]
+    have hl64' : l64.val = f.val.length := by simpa using hl64
+    split
+    · rename_i h2
+      rw [bne_true_val] at h2
+      have : E2E.field (oct f) 4 4 ≠ f.val.length := by rw [← ha64', ← hl64']; exact h2
+      simp [E2E.integrity, hlen, this, absFault?]
+    · rename_i h2
+      rw [bne_true_val, not_not] at h2
+      have h2' : E2E.field (oct f) 4 4 = f.val.length := by rw [← ha64', ← hl64']; exact h2
+      step with check_method_fields_spec as ⟨b, hb⟩
+      split
+      · rename_i h3
+        step as ⟨o, ho⟩
+        simp only [core.slice.Slice.get,
+          core.slice.index.SliceIndexRangeToUsizeSlice.get,
+          core.slice.index.SliceIndexRangeFromUsizeSlice.get]
+        have hof : o.val ≤ f.length := by simp; omega
+        have hhf : h.val ≤ f.length := by simp; omega
+        simp only [hof, hhf, ↓reduceIte, bind_ok]
+        step with fold_covered_spans_spec as ⟨o2, ho2⟩
+        rw [oct_take f o.val hof, oct_drop f h, ho, hh] at ho2
+        rcases o2 with _ | computed
+        · simp only [WP.spec_ok]
+          exact ⟨Or.inl ho2, rfl⟩
+        · obtain ⟨hval, hbv⟩ := ho2
+          step with read_crc_spec as ⟨t, ht⟩
+          have hcrc : computed.val =
+              (E2E.crc (List.take (E2E.headerSize (absFrameKind k) - 8) (oct f) ++
+                coveredSpansBytes ((oct f).drop (E2E.headerSize (absFrameKind k))) spans.val)).toNat := by
+            change computed.bv.toNat = _
+            rw [hbv]
+          have hint : E2E.integrity (absFrameKind k) (oct f)
+              (coveredSpansBytes ((oct f).drop (E2E.headerSize (absFrameKind k))) spans.val) true =
+              decide (computed.val = t.val) := by
+            simp only [E2E.integrity, hlen, hle, h2', ← hb, h3, hcrc, ht]; simp
+          split
+          · rename_i h4
+            have h4' : computed.val = t.val := congrArg UScalar.val h4
+            simp only [WP.spec_ok, hint, h4', decide_true]
+            exact ⟨hval, trivial⟩
+          · rename_i h4
+            have hne : computed.val ≠ t.val := fun e => h4 ((UScalar.eq_equiv _ _).mpr e)
+            simp [hint, hne, absFault?]
+      · rename_i h3
+        simp [E2E.integrity, ← hb, h3, absFault?]
+
+@[step]
+theorem verify_spans_spec (k : profile1.FrameKind) (expected : data_id.DataId)
+    (declared : Slice data_id.DataId) (f : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    profile1.E2eProfile1.impl.verify_spans k expected declared f spans ⦃ r =>
+      let payload := (oct f).drop (E2E.headerSize (absFrameKind k))
+      let covered := coveredSpansBytes payload spans.val
+      match r with
+      | .Ok v =>
+          spansValid payload 0 spans.val = true ∧
+          E2E.integrity (absFrameKind k) (oct f) covered true = true ∧
+          E2E.classifyID (absNumbers expected declared) (E2E.field (oct f) 0 4) = none ∧
+          v.frame_octets = f ∧ v.covered_spans = spans ∧ v.header_kind = k
+      | .Err e =>
+          ∃ fault, absFault? e = some fault ∧
+            (if spansValid payload 0 spans.val && E2E.integrity (absFrameKind k) (oct f) covered true
+             then E2E.classifyID (absNumbers expected declared) (E2E.field (oct f) 0 4)
+             else some .corrupt) = some fault ⦄ := by
+  unfold profile1.E2eProfile1.impl.verify_spans
+  step with check_integrity_spans_spec k f spans as ⟨r0, hr0⟩
+  rcases r0 with _ | err
+  · obtain ⟨hval, hint⟩ := hr0
+    step as ⟨wid, hwid⟩
+    step with classify_id_spec as ⟨r1, hr1⟩
+    rw [hwid] at hr1
+    rcases r1 with _ | err
+    · simp only [WP.spec_ok]
+      exact ⟨hval, hint, hr1, trivial, trivial, trivial⟩
+    · obtain ⟨fault, hfault, hcls⟩ := hr1
+      simp only [WP.spec_ok]
+      exact ⟨fault, hfault, by simp [hval, hint, hcls]⟩
+  · obtain ⟨hbad, hcorrupt⟩ := hr0
+    simp only [WP.spec_ok]
+    refine ⟨.corrupt, hcorrupt, ?_⟩
+    rcases hbad with h1 | h2
+    · simp [h1]
+    · simp [h2]
+
+theorem protect_origin_spans_spec (kind : profile1.OriginKind) (origin_id : data_id.DataId)
+    (s : stamp.SequenceStamp) (payload : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    profile1.E2eProfile1.impl.protect_origin_spans kind origin_id s payload spans ⦃ r =>
+      let rpc := isRequest kind
+      let extent := (if rpc then 48 else 32) + payload.val.length
+      if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
+      else if spansValid (oct payload) 0 spans.val = false then r = .Err .InvalidSpan
+      else ∃ ph, r = .Ok ph ∧
+        let front := E2E.originHeader (absOrigin origin_id s) (BitVec.ofNat 32 extent) rpc
+        ph.header_kind = (if rpc then .Request else .Topic) ∧
+        absProtectedHeader ph =
+          front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat ⦄ := by
+  unfold profile1.E2eProfile1.impl.protect_origin_spans
+  step as ⟨hk, hk1, hk2⟩
+  have hsize : E2E.headerSize (absFrameKind hk) = if isRequest kind then 48 else 32 := by
+    rw [hk2]; cases isRequest kind <;> rfl
+  have hplen : payload.len.val = payload.val.length := by simp
+  step as ⟨o, ho⟩
+  rw [hsize, hplen] at ho
+  set extent := (if isRequest kind then 48 else 32) + payload.val.length with hextDef
+  rcases o with _ | e
+  · simp only at ho
+    simp only [WP.spec_ok, ge_iff_le, ho, ↓reduceIte]
+  · obtain ⟨he, hlt⟩ := ho
+    have hge : ¬ extent ≥ 2 ^ 32 := by omega
+    simp only [hge, ↓reduceIte]
+    step as ⟨a1, ha1⟩
+    rw [he] at ha1
+    have hcommon := common_eq origin_id extent s (by omega)
+    set W4 := commonFront origin_id extent s
+    have hW4l : W4.length = 24 := commonFront_length _ _ _
+    clear_value W4
+    cases kind
+    · simp only [isRequest, Bool.false_eq_true, ↓reduceIte, bind_ok] at hk1 ⊢
+      subst hk1
+      have hfront : E2E.originHeader (absOrigin origin_id s) (BitVec.ofNat 32 extent) false = W4 := by
+        simp [E2E.originHeader, hcommon]
+      step with seal_header_spans_spec a1 .Topic payload spans W4
+        (by simp [hW4l, absFrameKind, E2E.headerSize]) (by rw [ha1, hW4l]) as ⟨res, ph, hp⟩
+      rcases res with _ | err
+      · obtain ⟨hval, hknd, habs⟩ := hp
+        simp only [WP.spec_ok, hval, Bool.true_eq_false, ↓reduceIte]
+        exact ⟨ph, rfl, hknd, by rw [hfront]; exact habs⟩
+      · obtain ⟨herr, hval⟩ := hp
+        simp only [WP.spec_ok, hval, ↓reduceIte, herr]
+    · simp only [isRequest, ↓reduceIte, lift, bind_ok, Array.to_slice_mut, Std.uncurry] at hk1 ⊢
+      subst hk1
+      step with encode_u32_big_endian_spec origin_id.raw as ⟨idb, hidb⟩
+      have hidb_oct : octA idb = writeBE 4 origin_id.raw.val := by rw [octA, hidb, map_bv_mk8]
+      step with write_append (Array.to_slice a1) (Array.to_slice idb) 24#usize W4 24
+        (by rw [oct_to_slice, ha1]) (by simp [hW4l]) (by simp [Array.to_slice]) as ⟨s17, hs17⟩
+      rw [oct_to_slice, hidb_oct] at hs17
+      set W5 := W4 ++ writeBE 4 origin_id.raw.val with hW5
+      have hW5l : W5.length = 28 := by simp [W5, hW4l, writeBE_4]
+      clear_value W5
+      have hid4 : (Array.to_slice idb).val.length = 4 := by simp [Array.to_slice]
+      rw [hid4] at hs17
+      set oct6 := a1.from_slice s17
+      have h6 : octA oct6 = W5 ++ List.replicate 20 0 := by
+        have hl : s17.val.length = 48 := len_of_oct a1 s17 _ _ hs17 (by simp [hW5l])
+        rw [octA_from_slice _ _ hl, hs17]
+      step with write_append (Array.to_slice oct6) (Array.to_slice (Array.make 1#usize [2#u8])) 28#usize W5 20
+        (by rw [oct_to_slice, h6]) (by simp [hW5l]) (by simp [Array.to_slice, Array.make]) as ⟨s20, hs20⟩
+      rw [oct_singleton] at hs20
+      have h1s : (Array.to_slice (Array.make 1#usize [2#u8])).val.length = 1 := by simp [Array.to_slice, Array.make]
+      rw [h1s] at hs20
+      set W6 := W5 ++ [(2 : Octet)] ++ List.replicate 11 0 with hW6
+      set oct7 := oct6.from_slice s20
+      have hW6l : W6.length = 40 := by simp [W6, hW5l]
+      have h7 : octA oct7 = W6 ++ List.replicate (48 - W6.length) 0 := by
+        have hl : s20.val.length = 48 := len_of_oct oct6 s20 _ _ hs20 (by simp [hW5l])
+        rw [octA_from_slice _ _ hl, hs20, hW6l]
+        simp only [W6, List.append_assoc, show (20 : Nat) - 1 = 11 + 8 from rfl,
+          show (48 : Nat) - 40 = 8 from rfl, List.replicate_add]
+        rfl
+      have hfront : E2E.originHeader (absOrigin origin_id s) (BitVec.ofNat 32 extent) true = W6 := by
+        simp only [E2E.originHeader, hcommon, ↓reduceIte, W6, hW5, List.append_assoc]
+        simp only [absOrigin, UScalar.bv_toNat]
+      step with seal_header_spans_spec oct7 .Request payload spans W6
+        (by simp [hW6l, absFrameKind, E2E.headerSize]) h7 as ⟨res, ph, hp⟩
+      rcases res with _ | err
+      · obtain ⟨hval, hknd, habs⟩ := hp
+        simp only [WP.spec_ok, hval, Bool.true_eq_false, ↓reduceIte]
+        exact ⟨ph, rfl, hknd, by rw [hfront]; exact habs⟩
+      · obtain ⟨herr, hval⟩ := hp
+        simp only [WP.spec_ok, hval, ↓reduceIte, herr]
+
+theorem protect_reply_spans_spec (reply : response.ReplyDescriptor) (payload : Slice U8)
+    (spans : Slice profile1.CoveredSpan) :
+    profile1.E2eProfile1.impl.protect_reply_spans reply payload spans ⦃ r =>
+      let extent := 48 + payload.val.length
+      if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
+      else if spansValid (oct payload) 0 spans.val = false then r = .Err .InvalidSpan
+      else ∃ ph, r = .Ok ph ∧ ph.header_kind = .Response ∧
+        (ReplyWF reply → ∃ front, E2E.replyHeader (absReply reply) extent = .ok front ∧
+          absProtectedHeader ph =
+            front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat) ⦄ := by
+  unfold profile1.E2eProfile1.impl.protect_reply_spans
+  have hplen : payload.len.val = payload.val.length := by simp
+  simp only
+  step as ⟨o, ho⟩
+  simp only [absFrameKind, E2E.headerSize, hplen] at ho
+  set extent := 48 + payload.val.length with hextDef
+  rcases o with _ | e
+  · simp only at ho
+    simp only [WP.spec_ok, ge_iff_le, ho, ↓reduceIte]
+  · obtain ⟨he, hlt⟩ := ho
+    have hge : ¬ extent ≥ 2 ^ 32 := by omega
+    simp only [hge, ↓reduceIte]
+    step with reply_outcome_to_fields_spec as ⟨fields, hfields⟩
+    step as ⟨a1, ha1⟩
+    rw [he] at ha1
+    set W3 := commonFront reply.server_id extent reply.sent_stamp with hW3
+    have hW3l : W3.length = 24 := commonFront_length _ _ _
+    clear_value W3
+    simp only [lift, bind_ok, Array.to_slice_mut, Std.uncurry]
+    step with encode_u32_big_endian_spec reply.client_id.raw as ⟨a4, ha4⟩
+    have ha4_oct : octA a4 = writeBE 4 reply.client_id.raw.val := by rw [octA, ha4, map_bv_mk8]
+    step with write_append (Array.to_slice a1) (Array.to_slice a4) 24#usize W3 24
+      (by rw [oct_to_slice, ha1]) (by simp [hW3l]) (by simp [Array.to_slice]) as ⟨s14, hs14⟩
+    rw [oct_to_slice, ha4_oct] at hs14
+    have h4len : (Array.to_slice a4).val.length = 4 := by simp [Array.to_slice]
+    rw [h4len] at hs14
+    set W4 := W3 ++ writeBE 4 reply.client_id.raw.val with hW4
+    have hW4l : W4.length = 28 := by simp [W4, hW3l, writeBE_4]
+    clear_value W4
+    step with encode_u16_big_endian_spec fields.status as ⟨a5, ha5⟩
+    step as ⟨st0, hst0⟩
+    step as ⟨st1, hst1⟩
+    set oct5 := a1.from_slice s14
+    have h5 : octA oct5 = W4 ++ List.replicate 20 0 := by
+      have hl : s14.val.length = 48 := len_of_oct a1 s14 _ _ hs14 (by simp [hW4l])
+      rw [octA_from_slice _ _ hl, hs14]
+    have h5arr : oct (Array.to_slice (Array.make 5#usize [3#u8, fields.result, st0, st1, fields.refusal])) =
+        [3, BitVec.ofNat 8 fields.result.val] ++ writeBE 2 fields.status.val ++ [BitVec.ofNat 8 fields.refusal.val] := by
+      have hst0_bv : st0.bv = BitVec.ofNat 8 (fields.status.val / 256) := by
+        have h0 := get_bv_of a5 _ ha5 0 (by simp)
+        rw [hst0, h0]; simp [writeBE_2]
+      have hst1_bv : st1.bv = BitVec.ofNat 8 fields.status.val := by
+        have h1 := get_bv_of a5 _ ha5 1 (by simp)
+        rw [hst1, h1]; simp [writeBE_2]
+      have hr_bv : fields.result.bv = BitVec.ofNat 8 fields.result.val := by
+        apply BitVec.eq_of_toNat_eq; simp
+      have hrf_bv : fields.refusal.bv = BitVec.ofNat 8 fields.refusal.val := by
+        apply BitVec.eq_of_toNat_eq; simp
+      rw [oct_to_slice]
+      simp only [octA, Array.make, Array.from_val, List.map_cons, List.map_nil,
+        hst0_bv, hst1_bv, hr_bv, hrf_bv, writeBE_2, List.cons_append, List.nil_append]
+      rfl
+    have h5len : (Array.to_slice (Array.make 5#usize [3#u8, fields.result, st0, st1, fields.refusal])).val.length = 5 := by
+      simp [Array.to_slice, Array.make]
+    step with write_append (Array.to_slice oct5) (Array.to_slice (Array.make 5#usize [3#u8, fields.result, st0, st1, fields.refusal]))
+      28#usize W4 20 (by rw [oct_to_slice, h5]) (by simp [hW4l]) (by rw [h5len]; omega) as ⟨s17, hs17⟩
+    rw [h5arr, h5len] at hs17
+    have hf1 : fields.result.val = (outcomeRow reply.outcome).1 := congrArg Prod.fst hfields
+    have hf2 : fields.status.val = (outcomeRow reply.outcome).2.1 := congrArg (fun p => p.2.1) hfields
+    have hf3 : fields.refusal.val = (outcomeRow reply.outcome).2.2 := congrArg (fun p => p.2.2) hfields
+    rw [hf1, hf2, hf3] at hs17
+    have hfl : (specReplyFront reply extent).length = 40 := by
+      simp [specReplyFront, commonFront_length, writeBE_4, writeBE_2]
+    set oct6 := oct5.from_slice s17
+    have h6 : octA oct6 = specReplyFront reply extent ++ List.replicate (48 - (specReplyFront reply extent).length) 0 := by
+      have hl : s17.val.length = 48 := len_of_oct oct5 s17 _ _ hs17 (by simp [hW4l, writeBE_2])
+      rw [octA_from_slice _ _ hl, hs17, hfl]
+      simp only [specReplyFront, hW4, ← hW3, List.append_assoc, show (20 : Nat) - 5 = 7 + 8 from rfl,
+        show (48 : Nat) - 40 = 8 from rfl, List.replicate_add]
+    step with seal_header_spans_spec oct6 .Response payload spans (specReplyFront reply extent)
+      (by simp [hfl, absFrameKind, E2E.headerSize]) h6 as ⟨res, ph, hp⟩
+    rcases res with _ | err
+    · obtain ⟨hval, hknd, habs⟩ := hp
+      simp only [WP.spec_ok, hval, Bool.true_eq_false, ↓reduceIte]
+      exact ⟨ph, rfl, hknd, fun hw => ⟨_, specReplyFront_eq_replyHeader reply extent (by omega) hw, habs⟩⟩
+    · obtain ⟨herr, hval⟩ := hp
+      simp only [WP.spec_ok, hval, ↓reduceIte, herr]
+
+/-- What `VerifiedSpans` stands for: `verify_spans` is its only constructor. -/
+def VerifiedSpansWF (v : profile1.VerifiedSpans) : Prop :=
+  let payload := (oct v.frame_octets).drop (E2E.headerSize (absFrameKind v.header_kind))
+  spansValid payload 0 v.covered_spans.val = true ∧
+  E2E.integrity (absFrameKind v.header_kind) (oct v.frame_octets)
+    (coveredSpansBytes payload v.covered_spans.val) true = true
+
+theorem verified_spans_header_present {v : profile1.VerifiedSpans} (h : VerifiedSpansWF v) :
+    E2E.headerSize (absFrameKind v.header_kind) ≤ (oct v.frame_octets).length := by
+  have hi := h.2
+  simp only [E2E.integrity, Bool.and_eq_true, decide_eq_true_eq] at hi
+  exact hi.1.1.1.1
+
+theorem verified_spans_row_legal {v : profile1.VerifiedSpans} (h : VerifiedSpansWF v)
+    (hk : absFrameKind v.header_kind = .response) :
+    E2E.responseTuple (E2E.field (oct v.frame_octets) 29 1) (E2E.field (oct v.frame_octets) 30 2)
+      (E2E.field (oct v.frame_octets) 32 1) = true := by
+  have hi := h.2
+  simp only [E2E.integrity, Bool.and_eq_true] at hi
+  have hm := hi.1.1.2
+  rw [hk] at hm
+  simp only [E2E.methodOK, Bool.and_eq_true] at hm
+  exact hm.2
+
+theorem verified_spans_reply_outcome_spec (v : profile1.VerifiedSpans) :
+    profile1.VerifiedSpans.impl.reply_outcome v ⦃ r =>
+      match r with
+      | some o => v.header_kind = .Response ∧ OutcomeWF o ∧
+          outcomeRow o = (E2E.field (oct v.frame_octets) 29 1, E2E.field (oct v.frame_octets) 30 2,
+            E2E.field (oct v.frame_octets) 32 1)
+      | none => absFrameKind v.header_kind = .response →
+          E2E.responseTuple (E2E.field (oct v.frame_octets) 29 1)
+            (E2E.field (oct v.frame_octets) 30 2) (E2E.field (oct v.frame_octets) 32 1) = false ⦄ := by
+  unfold profile1.VerifiedSpans.impl.reply_outcome
+  cases hk : v.header_kind
+  · simp [absFrameKind]
+  · simp [absFrameKind]
+  · simp only
+    step as ⟨f, hf⟩
+    step as ⟨r, hr⟩
+    simp only [rowOf, Prod.mk.injEq] at hf
+    obtain ⟨h1, h2, h3⟩ := hf
+    rcases r with o | e
+    · obtain ⟨_, hrow, hwf⟩ := hr
+      simp only [WP.spec_ok]
+      exact ⟨hwf, by rw [hrow]; simp only [rowOf, h1, h2, h3]⟩
+    · obtain ⟨se, _, hse⟩ := hr
+      rw [h1, h2, h3] at hse
+      simp only [WP.spec_ok]
+      intro _
+      rw [Bool.eq_false_iff, ne_eq, tuple_eq_check, hse]
+      simp
+
+theorem verified_spans_check_echo_spec (v : profile1.VerifiedSpans) (e : response.ReplyExpectation) :
+    profile1.VerifiedSpans.impl.check_echo v e ⦃ r =>
+      match r with
+      | .Ok () => v.header_kind = .Response ∧ E2E.echoes (absReplyExpectation e) (oct v.frame_octets) = true
+      | .Err c => ¬ (v.header_kind = .Response ∧ E2E.echoes (absReplyExpectation e) (oct v.frame_octets) = true) ∧
+          EchoCause (absReplyExpectation e) v.header_kind (oct v.frame_octets) c ⦄ := by
+  unfold profile1.VerifiedSpans.impl.check_echo
+  cases hk : v.header_kind
+  · simp [EchoCause]
+  · simp [EchoCause]
+  · simp only
+    step as ⟨d, hd⟩
+    split
+    · rename_i h
+      rw [bne_true_val, hd] at h
+      have h' : E2E.field (oct v.frame_octets) 24 4 ≠ e.client_id.raw.val := h
+      simp [EchoCause, E2E.echoes, absReplyExpectation, h']
+    · rename_i h
+      rw [bne_true_val, not_not, hd] at h
+      have h' : E2E.field (oct v.frame_octets) 24 4 = e.client_id.raw.val := h
+      step as ⟨s, hs, _⟩
+      have hst : E2E.stamp (oct v.frame_octets) = absStamp e.sent_stamp ↔
+          s.counter.raw.val = e.sent_stamp.counter.raw.val ∧
+            s.incarnation.raw.val = e.sent_stamp.incarnation.raw.val := by
+        rw [← hs]; simp [absStamp]
+      split
+      · rename_i hc
+        rw [bne_true_val] at hc
+        have : E2E.stamp (oct v.frame_octets) ≠ absStamp e.sent_stamp := fun x => hc (hst.mp x).1
+        simp [EchoCause, E2E.echoes, absReplyExpectation, this]
+      · rename_i hc
+        rw [bne_true_val, not_not] at hc
+        split
+        · rename_i hi
+          rw [bne_true_val] at hi
+          have : E2E.stamp (oct v.frame_octets) ≠ absStamp e.sent_stamp := fun x => hi (hst.mp x).2
+          simp [EchoCause, E2E.echoes, absReplyExpectation, this]
+        · rename_i hi
+          rw [bne_true_val, not_not] at hi
+          have hst' := hst.mpr ⟨hc, hi⟩
+          step as ⟨f, hf⟩
+          simp only [rowOf, Prod.mk.injEq] at hf
+          step as ⟨st, hstat⟩
+          simp only [up_core.status.UStatusCode.impl.raw_code, bind_ok]
+          have hstat' : st.val = (E2E.field (oct v.frame_octets) 30 2 : Int) := by
+            rw [hstat, hf.2.1]
+          split
+          · rename_i hx
+            have hne : (E2E.field (oct v.frame_octets) 30 2 : Int) ≠ e.outer_commstatus.raw.val := by
+              rw [← hstat']; intro x
+              rw [bne_iff_ne] at hx
+              exact hx ((IScalar.eq_equiv _ _).mpr x)
+            simp [EchoCause, E2E.echoes, absReplyExpectation, hne]
+          · rename_i hx
+            have heq : (E2E.field (oct v.frame_octets) 30 2 : Int) = e.outer_commstatus.raw.val := by
+              rw [← hstat']
+              simp only [bne_iff_ne, ne_eq, not_not] at hx
+              rw [hx]
+            simp [E2E.echoes, absReplyExpectation, h', hst', heq]
+
+theorem verified_spans_span_spec (v : profile1.VerifiedSpans) (idx : Usize) :
+    profile1.VerifiedSpans.impl.span v idx ⦃ r =>
+      let payload := (oct v.frame_octets).drop (E2E.headerSize (absFrameKind v.header_kind))
+      match r with
+      | some s =>
+          ∃ hlt : idx.val < v.covered_spans.val.length,
+            let sp := v.covered_spans.val[idx.val]'hlt
+            E2E.headerSize (absFrameKind v.header_kind) ≤ (oct v.frame_octets).length ∧
+            sp.offset.val + sp.len.val ≤ payload.length ∧
+            oct s = (payload.drop sp.offset.val).take sp.len.val
+      | none =>
+          ∀ hlt : idx.val < v.covered_spans.val.length,
+            let sp := v.covered_spans.val[idx.val]'hlt
+            ¬ (E2E.headerSize (absFrameKind v.header_kind) ≤ (oct v.frame_octets).length ∧
+               sp.offset.val + sp.len.val ≤ payload.length) ⦄ := by
+  unfold profile1.VerifiedSpans.impl.span
+  simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
+  by_cases hi : idx.val < v.covered_spans.val.length
+  · simp only [List.getElem?_eq_getElem hi, bind_ok]
+    set sp := v.covered_spans.val[idx.val]'hi
+    step as ⟨hsz, hhsz⟩
+    simp only [core.slice.index.SliceIndexRangeFromUsizeSlice.get]
+    split
+    · rename_i hlen
+      simp only [bind_ok]
+      step with span_slice_spec as ⟨o, ho⟩
+      rw [oct_drop, hhsz] at ho
+      have hhe : E2E.headerSize (absFrameKind v.header_kind) ≤ (oct v.frame_octets).length := by
+        rw [oct_len, ← hhsz]; simpa [Slice.length] using hlen
+      rcases o with _ | s
+      · intro _ hpair
+        exact ho hpair.2
+      · obtain ⟨hb, hs⟩ := ho
+        exact ⟨hi, hhe, hb, hs⟩
+    · rename_i hlen
+      simp only [bind_ok, WP.spec_ok]
+      have hnot : ¬ E2E.headerSize (absFrameKind v.header_kind) ≤ (oct v.frame_octets).length := by
+        rw [oct_len, ← hhsz]; simpa [Slice.length] using hlen
+      intro _ hpair
+      exact hnot hpair.1
+  · simp only [List.getElem?_eq_none (by omega : v.covered_spans.val.length ≤ idx.val), bind_ok,
+      WP.spec_ok]
+    intro hlt
+    exact absurd hlt hi
 
 end UpWireE2eCore

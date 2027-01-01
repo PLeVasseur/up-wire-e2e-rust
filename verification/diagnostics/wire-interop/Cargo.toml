@@ -1,9 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # Standalone zero-third-party-dep cross-wire interoperability diagnostic lane.
 # Proves live composition of `up-core`, `up-wire-e2e`, `up-wire-xcdrv2`, and
-# `up-wire-protobuf-core` without touching `safety-core/` or applying any
-# runtime `[patch]` override: every crate resolves to the single pinned
-# `up-core` commit (`49c07c4c7a7998694c76c4c627ef936f0e1fe63a`).
+# `up-wire-protobuf-core` without touching `safety-core/`.
+#
+# Unification note: `up-wire-e2e` and this lane pin `up-core` at
+# `6a5c267285137e7fe0f20df5e72df25f1c57ce29`, while upstream
+# `up-wire-protobuf-core` (`de6bf314`) and `up-wire-xcdrv2` (`15f3d78c`) still
+# pin `up-core` at `49c07c4c`. Repository boundary checks forbid committed
+# `[patch]` tables in `Cargo.toml`. Unify all three crates onto a single
+# `up-core` instance at `6a5c267285137e7fe0f20df5e72df25f1c57ce29` via Cargo
+# runtime config (`--config` or ephemeral `CARGO_HOME/config.toml`):
+#
+#   [patch."https://github.com/PLeVasseur/up-rust"]
+#   up-core = { path = "<path-to-up-rust-at-6a5c2672>/safety-core/crates/up-core" }
 [workspace]
 
 [package]
@@ -16,7 +25,7 @@ publish = false
 description = "Cross-wire interoperability tests composing up-core, up-wire-e2e, up-wire-xcdrv2, and up-wire-protobuf-core"
 
 [dependencies]
-up-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "49c07c4c7a7998694c76c4c627ef936f0e1fe63a", default-features = false }
+up-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "6a5c267285137e7fe0f20df5e72df25f1c57ce29", default-features = false }
 up-wire-e2e = { path = "../../../safety-core/crates/up-wire-e2e" }
 up-wire-protobuf-core = { git = "https://github.com/PLeVasseur/up-wire-protobuf-rust", rev = "de6bf314953bc5cd7cfee8445304cdb075f05fe8", default-features = false }
 up-wire-xcdrv2 = { git = "https://github.com/PLeVasseur/up-wire-xcdrv2-rust", rev = "15f3d78c87840a03d98e62f4150f95bc08edda84", default-features = false }

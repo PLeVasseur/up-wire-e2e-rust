@@ -106,6 +106,8 @@ pub enum E2eError {
     InvalidStatusCode,
     /// Response refusal-kind octet illegal for the result row.
     InvalidRefusalCode,
+    /// Covered span is out of bounds of the payload or not in ascending non-overlapping order.
+    InvalidSpan,
 }
 
 impl E2eError {
@@ -118,7 +120,8 @@ impl E2eError {
             Self::IdentityMismatch
             | Self::InvalidResultCode
             | Self::InvalidStatusCode
-            | Self::InvalidRefusalCode => UStatusCode::INVALID_ARGUMENT,
+            | Self::InvalidRefusalCode
+            | Self::InvalidSpan => UStatusCode::INVALID_ARGUMENT,
             Self::ExtentOverflow
             | Self::CounterOutOfRange
             | Self::StartOutOfRange
@@ -307,6 +310,145 @@ pub struct CoveredFrame<'a> {
     pub payload: &'a [u8],
 }
 
+/// Half-open byte span `[offset, offset + len)` within a frame's post-header payload
+/// covered by E2E Profile 1 CRC-64/XZ (`Native.Span` / non-contiguous field coverage).
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub struct CoveredSpan {
+    /// Byte offset relative to the start of the post-header payload (`header_size`).
+    pub offset: usize,
+    /// Number of covered octets starting at `offset`.
+    pub len: usize,
+}
+
+/// A frame whose header and declared [`CoveredSpan`]s passed [`E2eProfile1::verify_spans`],
+/// borrowed from the received octets.
+///
+/// Only [`E2eProfile1::verify_spans`] builds one, so holding a value is evidence that frame
+/// length, declared extent, method fields, CRC-64/XZ over the header front and covered spans,
+/// and numerical identity were checked. Octets outside the verified spans (such as alignment
+/// gaps or struct padding) are not exposed; read verified span slices via [`Self::span`].
+///
+/// It cannot be forged:
+///
+/// ```compile_fail,E0451
+/// use up_wire_e2e::{FrameKind, VerifiedSpans};
+///
+/// let forged = VerifiedSpans {
+///     frame_octets: &[],
+///     covered_spans: &[],
+///     header_kind: FrameKind::Topic,
+/// };
+/// ```
+///
+/// and it cannot outlive the frame:
+///
+/// ```compile_fail,E0597
+/// use up_wire_e2e::{DataId, E2eProfile1, FrameKind};
+///
+/// let verified = {
+///     let frame = [0u8; 40];
+///     E2eProfile1::verify_spans(FrameKind::Topic, DataId::new(1), &[], &frame, &[])
+/// };
+/// assert!(verified.is_err());
+/// ```
+#[must_use]
+#[derive(Copy, Clone)]
+#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
+pub struct VerifiedSpans<'a, 's> {
+    frame_octets: &'a [u8],
+    covered_spans: &'s [CoveredSpan],
+    header_kind: FrameKind,
+}
+
+impl<'a, 's> VerifiedSpans<'a, 's> {
+    /// Header layout the frame was verified against.
+    #[inline]
+    pub const fn frame_kind(&self) -> FrameKind {
+        self.header_kind
+    }
+
+    /// The sender's Data-ID.
+    #[inline]
+    pub fn data_id(&self) -> DataId {
+        read_data_id(self.frame_octets, 0)
+    }
+
+    /// The frame's counter and incarnation. A response carries the stamp of its request.
+    #[inline]
+    pub fn stamp(&self) -> SequenceStamp {
+        read_stamp(self.frame_octets)
+    }
+
+    /// What a response says, or `None` for a topic or request frame.
+    #[must_use]
+    pub fn reply_outcome(&self) -> Option<ReplyOutcome> {
+        match self.header_kind {
+            FrameKind::Response => match read_response_fields(self.frame_octets).decode() {
+                Ok(outcome) => Some(outcome),
+                // Unreachable: verification checked the row.
+                Err(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Checks that this response answers the outstanding request (`E2E.echoes`).
+    ///
+    /// # Errors
+    ///
+    /// The first problem found, in this order: [`EchoError::NotAResponse`],
+    /// [`EchoError::ClientMismatch`], [`EchoError::StampMismatch`],
+    /// [`EchoError::StatusMismatch`].
+    pub fn check_echo(&self, expectation: &ReplyExpectation) -> Result<(), EchoError> {
+        match self.header_kind {
+            FrameKind::Response => {}
+            _ => return Err(EchoError::NotAResponse),
+        }
+        if read_data_id(self.frame_octets, 24).raw != expectation.client_id.raw {
+            return Err(EchoError::ClientMismatch);
+        }
+        let observed = read_stamp(self.frame_octets);
+        let sent = expectation.sent_stamp;
+        if observed.counter.raw != sent.counter.raw
+            || observed.incarnation.raw != sent.incarnation.raw
+        {
+            return Err(EchoError::StampMismatch);
+        }
+        let status = read_response_fields(self.frame_octets).status;
+        if u16_to_i32(status) != expectation.outer_commstatus.raw_code() {
+            return Err(EchoError::StatusMismatch);
+        }
+        Ok(())
+    }
+
+    /// Number of verified covered spans declared for this frame.
+    #[must_use]
+    #[inline]
+    pub const fn span_count(&self) -> usize {
+        self.covered_spans.len()
+    }
+
+    /// Borrow the verified octets of covered span `index`, or `None` if out of range.
+    ///
+    /// The returned slice borrows the received frame directly without exposing any
+    /// unverified padding bytes outside the declared spans.
+    #[must_use]
+    #[inline]
+    pub fn span(&self, index: usize) -> Option<&'a [u8]> {
+        let &span = match self.covered_spans.get(index) {
+            Some(span) => span,
+            None => return None,
+        };
+        let payload = match self.frame_octets.get(self.header_kind.header_size()..) {
+            Some(payload) => payload,
+            None => return None,
+        };
+        span_slice(payload, span)
+    }
+}
+
 /// Stateless entry-point namespace for E2E Profile 1 framing, verification, and protection.
 #[must_use]
 #[derive(Copy, Clone)]
@@ -386,6 +528,59 @@ fn header_crc(octets: &[u8; 48], front_len: usize, payload: &[u8]) -> u64 {
     }
 }
 
+/// Borrow the octets of `span` within `payload`, or `None` if out of bounds.
+#[inline]
+fn span_slice(payload: &[u8], span: CoveredSpan) -> Option<&[u8]> {
+    let tail = match payload.get(span.offset..) {
+        Some(tail) => tail,
+        None => return None,
+    };
+    tail.get(..span.len)
+}
+
+/// Single shared Profile 1 multi-span CRC-64/XZ coverage fold over `front`
+/// (`header[..crc_offset]`) and each ascending, non-overlapping [`CoveredSpan`]
+/// within `payload` (`frame[header_size..]`), with zero flattening and zero
+/// heap allocation.
+///
+/// Shared by both protect (`protect_origin_spans`, `protect_reply_spans`) and
+/// verify (`check_integrity_spans`, `verify_spans`) so coverage is defined once.
+///
+/// Returns `None` if any span overlaps or precedes an earlier span or extends
+/// past `payload.len()`.
+fn fold_covered_spans(front: &[u8], payload: &[u8], spans: &[CoveredSpan]) -> Option<u64> {
+    let mut crc = Crc64Xz::initial().update(front);
+    let mut cursor: usize = 0;
+    let mut idx: usize = 0;
+    while let Some(&span) = spans.get(idx) {
+        if span.offset < cursor {
+            return None;
+        }
+        let bytes = match span_slice(payload, span) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        crc = crc.update(bytes);
+        cursor = span.offset.saturating_add(span.len);
+        idx = idx.saturating_add(1);
+    }
+    Some(crc.finalize())
+}
+
+#[inline(always)]
+fn header_crc_spans(
+    octets: &[u8; 48],
+    front_len: usize,
+    payload: &[u8],
+    spans: &[CoveredSpan],
+) -> Option<u64> {
+    let slice: &[u8] = octets;
+    match slice.get(..front_len) {
+        Some(front) => fold_covered_spans(front, payload, spans),
+        None => None,
+    }
+}
+
 /// Write the fields every header starts with: Data-ID, extent, counter and incarnation.
 #[inline(always)]
 fn write_common(octets: &mut [u8; 48], id: DataId, extent: u32, stamp: SequenceStamp) {
@@ -405,6 +600,24 @@ fn seal_header(header: &mut ProtectedHeader, payload: &[u8]) {
     let front_len = header.header_kind.crc_offset();
     let tag = encode_u64_big_endian(header_crc(&header.raw_octets, front_len, payload));
     write_slice(&mut header.raw_octets, front_len, &tag);
+}
+
+/// Seal `header` in place over the ascending non-overlapping `spans` within `payload`
+/// using the shared [`fold_covered_spans`] coverage fold.
+#[inline(always)]
+fn seal_header_spans(
+    header: &mut ProtectedHeader,
+    payload: &[u8],
+    spans: &[CoveredSpan],
+) -> Result<(), E2eError> {
+    let front_len = header.header_kind.crc_offset();
+    let crc = match header_crc_spans(&header.raw_octets, front_len, payload, spans) {
+        Some(crc) => crc,
+        None => return Err(E2eError::InvalidSpan),
+    };
+    let tag = encode_u64_big_endian(crc);
+    write_slice(&mut header.raw_octets, front_len, &tag);
+    Ok(())
 }
 
 /// Outer frame length, or `None` above `u32::MAX`.
@@ -624,6 +837,182 @@ impl E2eProfile1 {
         seal_header(&mut header, payload);
         Ok(header)
     }
+
+    /// Integrity gate for a frame whose covered payload consists of ascending non-overlapping
+    /// [`CoveredSpan`]s within `frame[header_size..]` (`E2E.integrity` over released spans,
+    /// zero flattening and zero heap allocation).
+    ///
+    /// Bytes outside the declared spans (such as alignment gaps or struct padding) are ignored
+    /// while outer frame length (`frame.len()`), declared extent, method fields, and CRC-64/XZ
+    /// over the header front and covered spans are enforced.
+    ///
+    /// # Errors
+    ///
+    /// [`E2eError::Corrupt`] if frame length, declared extent, method fields, span bounds/order,
+    /// or CRC-64/XZ fail.
+    pub fn check_integrity_spans(
+        kind: FrameKind,
+        frame: &[u8],
+        spans: &[CoveredSpan],
+    ) -> Result<(), E2eError> {
+        if frame.len() < kind.header_size()
+            || u128_low_u64(read_big_endian_field(frame, 4, 4)) != usize_to_u64(frame.len())
+            || !check_method_fields(kind, frame)
+        {
+            return Err(E2eError::Corrupt);
+        }
+        let front = match frame.get(..kind.crc_offset()) {
+            Some(front) => front,
+            None => return Err(E2eError::Corrupt),
+        };
+        let payload = match frame.get(kind.header_size()..) {
+            Some(payload) => payload,
+            None => return Err(E2eError::Corrupt),
+        };
+        match fold_covered_spans(front, payload, spans) {
+            Some(computed) => {
+                if computed == read_crc(kind, frame) {
+                    Ok(())
+                } else {
+                    Err(E2eError::Corrupt)
+                }
+            }
+            None => Err(E2eError::Corrupt),
+        }
+    }
+
+    /// Verify a Profile 1 frame whose covered payload consists of ascending non-overlapping
+    /// [`CoveredSpan`]s within `frame[header_size..]` with zero flattening and zero allocation.
+    ///
+    /// Shares the same multi-span CRC-64/XZ coverage fold as
+    /// [`Self::protect_origin_spans`] and [`Self::protect_reply_spans`].
+    ///
+    /// # Errors
+    ///
+    /// The first problem found, in this order:
+    ///
+    /// * [`E2eError::Corrupt`]: length, extent, method fields, span bounds/order, or CRC.
+    /// * [`E2eError::UndeclaredId`]: the wire Data-ID is not in `declared`.
+    /// * [`E2eError::IdentityMismatch`]: the wire Data-ID is not `expected`.
+    pub fn verify_spans<'a, 's>(
+        kind: FrameKind,
+        expected: DataId,
+        declared: &[DataId],
+        frame: &'a [u8],
+        spans: &'s [CoveredSpan],
+    ) -> Result<VerifiedSpans<'a, 's>, E2eError> {
+        match Self::check_integrity_spans(kind, frame, spans) {
+            Ok(()) => {}
+            Err(error) => return Err(error),
+        }
+        match Self::classify_id(expected, declared, read_data_id(frame, 0)) {
+            Ok(()) => Ok(VerifiedSpans {
+                frame_octets: frame,
+                covered_spans: spans,
+                header_kind: kind,
+            }),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Construct and seal a Profile 1 topic (`32`-byte) or request (`48`-byte) header whose
+    /// CRC-64/XZ covers the header front and each ascending non-overlapping [`CoveredSpan`]
+    /// within `payload` with zero flattening and zero allocation.
+    ///
+    /// The declared outer frame extent (`offsets 4..8`) is `header_size + payload.len()`,
+    /// covering the full physical payload including any gaps between spans, while the CRC-64/XZ
+    /// folds only over the header front and the declared `spans`.
+    ///
+    /// # Errors
+    ///
+    /// * [`E2eError::ExtentOverflow`]: `header_size + payload.len()` exceeds `u32::MAX`.
+    /// * [`E2eError::InvalidSpan`]: a span extends past `payload.len()` or overlaps/precedes an
+    ///   earlier span.
+    #[inline(always)]
+    pub fn protect_origin_spans(
+        kind: OriginKind,
+        origin_id: DataId,
+        stamp: SequenceStamp,
+        payload: &[u8],
+        spans: &[CoveredSpan],
+    ) -> Result<ProtectedHeader, E2eError> {
+        let header_kind = kind.frame_kind();
+        let extent = match frame_extent(header_kind, payload.len()) {
+            Some(extent) => extent,
+            None => return Err(E2eError::ExtentOverflow),
+        };
+        let mut header = ProtectedHeader {
+            raw_octets: [0u8; 48],
+            header_kind,
+        };
+        write_common(&mut header.raw_octets, origin_id, extent, stamp);
+        match kind {
+            OriginKind::Topic => {}
+            OriginKind::Request => {
+                write_slice(
+                    &mut header.raw_octets,
+                    24,
+                    &encode_u32_big_endian(origin_id.raw),
+                );
+                write_slice(&mut header.raw_octets, 28, &[2]);
+            }
+        }
+        match seal_header_spans(&mut header, payload, spans) {
+            Ok(()) => Ok(header),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Construct and seal a Profile 1 RPC response (`48`-byte) header whose CRC-64/XZ covers
+    /// the header front and each ascending non-overlapping [`CoveredSpan`] within `payload`
+    /// with zero flattening and zero allocation.
+    ///
+    /// The declared outer frame extent (`offsets 4..8`) is `48 + payload.len()`, covering the
+    /// full physical payload including any gaps between spans, while the CRC-64/XZ folds only
+    /// over the header front and the declared `spans`.
+    ///
+    /// # Errors
+    ///
+    /// * [`E2eError::ExtentOverflow`]: `48 + payload.len()` exceeds `u32::MAX`.
+    /// * [`E2eError::InvalidSpan`]: a span extends past `payload.len()` or overlaps/precedes an
+    ///   earlier span.
+    #[inline(always)]
+    pub fn protect_reply_spans(
+        reply: &ReplyDescriptor,
+        payload: &[u8],
+        spans: &[CoveredSpan],
+    ) -> Result<ProtectedHeader, E2eError> {
+        let extent = match frame_extent(FrameKind::Response, payload.len()) {
+            Some(extent) => extent,
+            None => return Err(E2eError::ExtentOverflow),
+        };
+        let fields = reply.outcome.to_fields();
+        let mut header = ProtectedHeader {
+            raw_octets: [0u8; 48],
+            header_kind: FrameKind::Response,
+        };
+        write_common(
+            &mut header.raw_octets,
+            reply.server_id,
+            extent,
+            reply.sent_stamp,
+        );
+        write_slice(
+            &mut header.raw_octets,
+            24,
+            &encode_u32_big_endian(reply.client_id.raw),
+        );
+        let [st0, st1] = encode_u16_big_endian(fields.status);
+        write_slice(
+            &mut header.raw_octets,
+            28,
+            &[3, fields.result, st0, st1, fields.refusal],
+        );
+        match seal_header_spans(&mut header, payload, spans) {
+            Ok(()) => Ok(header),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 // Without the CRC: it would fingerprint a short payload, which may be a credential.
@@ -665,6 +1054,21 @@ impl core::fmt::Debug for CoveredFrame<'_> {
     }
 }
 
+// Lengths and span count only: covered octets may carry a credential.
+#[cfg(not(charon))]
+impl core::fmt::Debug for VerifiedSpans<'_, '_> {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("VerifiedSpans")
+            .field("kind", &self.header_kind)
+            .field("data_id", &self.data_id())
+            .field("stamp", &self.stamp())
+            .field("span_count", &self.covered_spans.len())
+            .field("frame_len", &self.frame_octets.len())
+            .finish()
+    }
+}
+
 #[cfg(not(charon))]
 impl core::fmt::Display for FrameKind {
     #[inline]
@@ -700,6 +1104,9 @@ impl core::fmt::Display for E2eError {
             Self::InvalidResultCode => "response result octet is not in 0..=3",
             Self::InvalidStatusCode => "response status is illegal for its result",
             Self::InvalidRefusalCode => "response refusal kind is illegal for its result",
+            Self::InvalidSpan => {
+                "covered span is out of bounds or not in ascending non-overlapping order"
+            }
         })
     }
 }

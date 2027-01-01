@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace UpWireE2eCore
 
 /-- [up_core::status::UCode]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 122:0-122:14
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/6a5c267/safety-core/crates/up-core/src/status.rs', lines 122:0-122:14
     Name pattern: [up_core::status::UCode]
     Visibility: public -/
 @[discriminant isize, rust_type "up_core::status::UCode"]
@@ -46,7 +46,7 @@ inductive up_core.status.UCode where
 | Unauthenticated : up_core.status.UCode
 
 /-- [up_core::status::UStatusCode]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 358:0-358:22
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/6a5c267/safety-core/crates/up-core/src/status.rs', lines 358:0-358:22
     Name pattern: [up_core::status::UStatusCode]
     Visibility: public -/
 @[rust_type "up_core::status::UStatusCode"]
@@ -54,7 +54,7 @@ structure up_core.status.UStatusCode where
   raw : Std.I32
 
 /-- [up_core::status::RefusalCode]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 688:0-688:22
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/6a5c267/safety-core/crates/up-core/src/status.rs', lines 688:0-688:22
     Name pattern: [up_core::status::RefusalCode]
     Visibility: public -/
 @[rust_type "up_core::status::RefusalCode"]
@@ -62,7 +62,7 @@ structure up_core.status.RefusalCode where
   refused_code : up_core.status.UCode
 
 /-- Trait declaration: [up_core::wire::WireEnvelope]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/wire.rs', lines 104:0-104:22
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/6a5c267/safety-core/crates/up-core/src/wire.rs', lines 104:0-104:22
     Name pattern: [up_core::wire::WireEnvelope]
     Visibility: public -/
 @[rust_trait "up_core::wire::WireEnvelope"]
@@ -261,7 +261,7 @@ inductive profile1.FrameKind where
 | Response : profile1.FrameKind
 
 /-- [up_wire_e2e::profile1::E2eError]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 88:0-109:1
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 88:0-111:1
     Visibility: public -/
 @[discriminant isize]
 inductive profile1.E2eError where
@@ -275,6 +275,7 @@ inductive profile1.E2eError where
 | InvalidResultCode : profile1.E2eError
 | InvalidStatusCode : profile1.E2eError
 | InvalidRefusalCode : profile1.E2eError
+| InvalidSpan : profile1.E2eError
 
 /-- [up_wire_e2e::response::ResponseFields]
     Source: 'crates/up-wire-e2e/src/response.rs', lines 153:0-160:1
@@ -285,21 +286,21 @@ structure response.ResponseFields where
   refusal : Std.U8
 
 /-- [up_wire_e2e::profile1::CoveredFrame]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 303:0-308:1
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 306:0-311:1
     Visibility: public -/
 structure profile1.CoveredFrame where
   frame : Slice Std.U8
   payload : Slice Std.U8
 
 /-- [up_wire_e2e::profile1::VerifiedPayload]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 219:0-222:1
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 222:0-225:1
     Visibility: public -/
 structure profile1.VerifiedPayload where
   frame_octets : Slice Std.U8
   header_kind : profile1.FrameKind
 
 /-- [up_wire_e2e::profile1::ProtectedHeader]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 138:0-141:1
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 141:0-144:1
     Visibility: public -/
 structure profile1.ProtectedHeader where
   raw_octets : Array Std.U8 48#usize
@@ -323,8 +324,23 @@ structure response.ReplyExpectation where
   sent_stamp : stamp.SequenceStamp
   outer_commstatus : up_core.status.UStatusCode
 
+/-- [up_wire_e2e::profile1::CoveredSpan]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 318:0-323:1
+    Visibility: public -/
+structure profile1.CoveredSpan where
+  offset : Std.Usize
+  len : Std.Usize
+
+/-- [up_wire_e2e::profile1::VerifiedSpans]
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 359:0-363:1
+    Visibility: public -/
+structure profile1.VerifiedSpans where
+  frame_octets : Slice Std.U8
+  covered_spans : Slice profile1.CoveredSpan
+  header_kind : profile1.FrameKind
+
 /-- [up_wire_e2e::profile1::E2eProfile1]
-    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 314:0-314:23
+    Source: 'crates/up-wire-e2e/src/profile1.rs', lines 456:0-456:23
     Visibility: public -/
 @[reducible]
 def profile1.E2eProfile1 := Unit

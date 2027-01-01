@@ -5,11 +5,12 @@
 use core::hint::black_box;
 use up_core::{UCode, UStatusCode, WireEnvelope};
 use up_wire_e2e::{
-    sha256, AdmitError, CanonicalEndpoint, CoveredFrame, Crc64Block, Crc64Xz, DataId, DataIdError,
-    DataIdTuple, E2eEnvelope, E2eError, E2eProfile1, EchoError, EncodedEndpoint, EndpointError,
-    FrameKind, Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute,
-    ReplayWindow, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields, RouteResources,
-    SequenceCounter, SequenceStamp, SlotExpectation, StartMillis, VerifiedPayload,
+    sha256, AdmitError, CanonicalEndpoint, CoveredFrame, CoveredSpan, Crc64Block, Crc64Xz, DataId,
+    DataIdError, DataIdTuple, E2eEnvelope, E2eError, E2eProfile1, EchoError, EncodedEndpoint,
+    EndpointError, FrameKind, Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal,
+    ReplayRoute, ReplayWindow, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields,
+    RouteResources, SequenceCounter, SequenceStamp, SlotExpectation, StartMillis, VerifiedPayload,
+    VerifiedSpans,
 };
 
 #[inline(always)]
@@ -89,6 +90,7 @@ fn see_error(e: E2eError) {
         E2eError::Corrupt => 0u8,
         E2eError::UndeclaredId => 1,
         E2eError::IdentityMismatch => 2,
+        E2eError::InvalidSpan => 4,
         _ => 3,
     });
 }
@@ -157,6 +159,48 @@ fn see_origin(kind: OriginKind, id: DataId, stamp: SequenceStamp, payload: &[u8]
 #[inline(never)]
 fn see_reply(reply: &ReplyDescriptor, payload: &[u8]) {
     see_header(&E2eProfile1::protect_reply(reply, payload));
+}
+
+#[inline(always)]
+fn see_verified_spans(v: VerifiedSpans<'_, '_>, call: &ReplyExpectation) {
+    black_box(v.span_count());
+    if let Some(sp) = v.span(0) {
+        black_box(fold(sp));
+    }
+    black_box(matches!(v.frame_kind(), FrameKind::Topic));
+    black_box(v.data_id().to_big_endian());
+    see_stamp(v.stamp());
+    if let Some(outcome) = v.reply_outcome() {
+        let row = outcome.to_fields();
+        black_box((row.result, row.status, row.refusal));
+    }
+    match v.check_echo(call) {
+        Ok(()) => {
+            black_box(true);
+        }
+        Err(e) => {
+            black_box(false);
+            see_echo_error(&e);
+        }
+    }
+}
+
+#[inline(never)]
+fn see_origin_spans(
+    kind: OriginKind,
+    id: DataId,
+    stamp: SequenceStamp,
+    payload: &[u8],
+    spans: &[CoveredSpan],
+) {
+    see_header(&E2eProfile1::protect_origin_spans(
+        kind, id, stamp, payload, spans,
+    ));
+}
+
+#[inline(never)]
+fn see_reply_spans(reply: &ReplyDescriptor, payload: &[u8], spans: &[CoveredSpan]) {
+    see_header(&E2eProfile1::protect_reply_spans(reply, payload, spans));
 }
 
 #[inline(never)]
@@ -440,6 +484,17 @@ pub fn audit_profile1(
         outcome,
     };
     see_reply(&reply, payload);
+    let spans = [
+        CoveredSpan { offset: 0, len: 2 },
+        CoveredSpan { offset: 3, len: 2 },
+    ];
+    black_box(E2eProfile1::check_integrity_spans(kind, frame, &spans).is_ok());
+    match E2eProfile1::verify_spans(kind, id, declared, frame, &spans) {
+        Ok(vs) => see_verified_spans(vs, &call),
+        Err(e) => see_error(e),
+    }
+    see_origin_spans(origin, id, sent_stamp, payload, &spans);
+    see_reply_spans(&reply, payload, &spans);
 }
 
 /// Entry driven by the `up-elf-check` runtime; opaque inputs keep every public operation live.

@@ -5,7 +5,7 @@ import UpWireE2eCore.Envelope
 /-! # Frozen `lake comparator` challenge contract for `up-wire-e2e`
 
 This standalone library sits strictly outside `UpWireE2eCoreAllProofs` and `defaultTargets` in
-`proofs/lakefile.toml`. Its `sorry` stubs freeze 30 headline refinement statements across
+`proofs/lakefile.toml`. Its `sorry` stubs freeze 34 headline refinement statements across
 checksums (CRC-64/XZ & SHA-256), `DataId` derivation, Profile 1 protect/verify/response,
 `ReplayWindow` monotonicity/admission, and `E2eEnvelope` `WireEnvelope` framing so stock
 `lake comparator --config comparator.json --paranoid` rejects any weakened, missing, or
@@ -217,6 +217,66 @@ theorem response_fields_decode_refines (f : response.ResponseFields) :
           outcomeRow o = rowOf f ∧ OutcomeWF o
       | .Err e => ∃ se, absSendError? e = some se ∧
           E2E.checkResponseFields f.result.val f.status.val f.refusal.val = .error se := by
+  sorry
+
+theorem e2e_profile1_check_integrity_spans_refines (k : profile1.FrameKind) (f : Slice U8)
+    (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.check_integrity_spans k f spans = ok r ∧
+      let payload := (oct f).drop (E2E.headerSize (absFrameKind k))
+      let covered := coveredSpansBytes payload spans.val
+      match r with
+      | .Ok () =>
+          spansValid payload 0 spans.val = true ∧
+          E2E.integrity (absFrameKind k) (oct f) covered true = true
+      | .Err e =>
+          (spansValid payload 0 spans.val = false ∨
+            E2E.integrity (absFrameKind k) (oct f) covered true = false) ∧
+          absFault? e = some .corrupt := by
+  sorry
+
+theorem e2e_profile1_verify_spans_refines (k : profile1.FrameKind) (expected : data_id.DataId)
+    (declared : Slice data_id.DataId) (f : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.verify_spans k expected declared f spans = ok r ∧
+      let payload := (oct f).drop (E2E.headerSize (absFrameKind k))
+      let covered := coveredSpansBytes payload spans.val
+      match r with
+      | .Ok v =>
+          spansValid payload 0 spans.val = true ∧
+          E2E.integrity (absFrameKind k) (oct f) covered true = true ∧
+          E2E.classifyID (absNumbers expected declared) (E2E.field (oct f) 0 4) = none ∧
+          v.frame_octets = f ∧ v.covered_spans = spans ∧ v.header_kind = k ∧ VerifiedSpansWF v
+      | .Err e =>
+          ∃ fault, absFault? e = some fault ∧
+            (if spansValid payload 0 spans.val && E2E.integrity (absFrameKind k) (oct f) covered true
+             then E2E.classifyID (absNumbers expected declared) (E2E.field (oct f) 0 4)
+             else some .corrupt) = some fault := by
+  sorry
+
+theorem e2e_profile1_protect_origin_spans_refines (kind : profile1.OriginKind)
+    (origin_id : data_id.DataId) (s : stamp.SequenceStamp) (payload : Slice U8)
+    (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.protect_origin_spans kind origin_id s payload spans = ok r ∧
+      let rpc := isRequest kind
+      let extent := (if rpc then 48 else 32) + payload.val.length
+      if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
+      else if spansValid (oct payload) 0 spans.val = false then r = .Err .InvalidSpan
+      else ∃ ph, r = .Ok ph ∧
+        let front := E2E.originHeader (absOrigin origin_id s) (BitVec.ofNat 32 extent) rpc
+        ph.header_kind = (if rpc then .Request else .Topic) ∧
+        absProtectedHeader ph =
+          front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat := by
+  sorry
+
+theorem e2e_profile1_protect_reply_spans_refines (reply : response.ReplyDescriptor)
+    (payload : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.protect_reply_spans reply payload spans = ok r ∧
+      let extent := 48 + payload.val.length
+      if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
+      else if spansValid (oct payload) 0 spans.val = false then r = .Err .InvalidSpan
+      else ∃ ph, r = .Ok ph ∧ ph.header_kind = .Response ∧
+        (ReplyWF reply → ∃ front, E2E.replyHeader (absReply reply) extent = .ok front ∧
+          absProtectedHeader ph =
+            front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat) := by
   sorry
 
 end Profile1

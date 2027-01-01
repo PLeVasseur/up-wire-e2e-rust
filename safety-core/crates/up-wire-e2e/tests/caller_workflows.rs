@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use up_core::wire::{decode_framed, encode_framed, WireCodec};
 use up_core::{RefusalCode, UCode, UStatusCode, WireFormatId};
 use up_wire_e2e::{
-    AdmitError, CanonicalEndpoint, DataId, E2eEnvelope, E2eError, E2eProfile1, FrameKind,
-    Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute,
+    AdmitError, CanonicalEndpoint, CoveredSpan, DataId, E2eEnvelope, E2eError, E2eProfile1,
+    FrameKind, Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute,
     ReplayWindow, ReplyDescriptor, ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp,
     SlotExpectation, StartMillis, VerifiedPayload,
 };
@@ -323,5 +323,47 @@ fn wire_envelope_encode_and_decode_framed_roundtrip() -> TestResult {
         Err(UStatusCode::RESOURCE_EXHAUSTED)
     );
     assert_eq!(small, [0u8; 35]);
+    Ok(())
+}
+
+/// 7. Native / shared-memory multi-span workflow: protect and verify non-contiguous
+///    field spans in place with arbitrary alignment padding between spans.
+#[test]
+fn multi_span_native_padded_roundtrip() -> TestResult {
+    let id = DataId::new(0x0a0b_0c0d);
+    let declared = [id];
+    let stamp = SequenceStamp::new(
+        SequenceCounter::new(12)?,
+        Incarnation::from_start(StartMillis::new(2_000)?, 0x55aa),
+    );
+    let spans = [
+        CoveredSpan { offset: 4, len: 4 },
+        CoveredSpan { offset: 12, len: 8 },
+    ];
+    let mut body = [0x00u8; 24];
+    body[4..8].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+    body[12..20].copy_from_slice(&0xfedc_ba98_7654_3210u64.to_le_bytes());
+
+    let hdr = E2eProfile1::protect_origin_spans(OriginKind::Topic, id, stamp, &body, &spans)?;
+    let mut wire = frame(&hdr, &body);
+
+    // Arbitrary padding bytes outside the covered spans do not affect verification.
+    wire[32] = 0xff;
+    wire[32 + 9] = 0xaa;
+    wire[32 + 23] = 0x55;
+    let verified = E2eProfile1::verify_spans(FrameKind::Topic, id, &declared, &wire, &spans)?;
+    assert_eq!(verified.span_count(), 2);
+    assert_eq!(verified.span(0), Some(&0x1234_5678u32.to_le_bytes()[..]));
+    assert_eq!(
+        verified.span(1),
+        Some(&0xfedc_ba98_7654_3210u64.to_le_bytes()[..])
+    );
+
+    // Flipping a single covered bit is caught.
+    wire[32 + 15] ^= 0x01;
+    assert_eq!(
+        E2eProfile1::verify_spans(FrameKind::Topic, id, &declared, &wire, &spans),
+        Err(E2eError::Corrupt)
+    );
     Ok(())
 }

@@ -17,12 +17,12 @@ use core::hash::Hash;
 use core::mem::size_of;
 use up_core::{RefusalCode, UCode, UStatusCode, WireEnvelope};
 use up_wire_e2e::{
-    AdmitError, AdmittedFrame, CanonicalEndpoint, CoveredFrame, Crc64Block, Crc64Xz, DataId,
-    DataIdError, DataIdTuple, DataIdTupleBytes, E2eEnvelope, E2eError, E2eProfile1, EchoError,
-    EncodedEndpoint, EndpointError, EnvelopeMode, FrameKind, Incarnation, OriginKind,
+    AdmitError, AdmittedFrame, CanonicalEndpoint, CoveredFrame, CoveredSpan, Crc64Block, Crc64Xz,
+    DataId, DataIdError, DataIdTuple, DataIdTupleBytes, E2eEnvelope, E2eError, E2eProfile1,
+    EchoError, EncodedEndpoint, EndpointError, EnvelopeMode, FrameKind, Incarnation, OriginKind,
     ProtectedHeader, RefusalKind, ReplayDelivery, ReplayRefusal, ReplayRoute, ReplayWindow,
     ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields, RouteResources,
-    SequenceCounter, SequenceStamp, SlotExpectation, StartMillis, VerifiedPayload,
+    SequenceCounter, SequenceStamp, SlotExpectation, StartMillis, VerifiedPayload, VerifiedSpans,
 };
 
 /// Fails to compile unless each type meets every listed bound.
@@ -66,12 +66,13 @@ macro_rules! assert_small_copy {
 // Every public type.
 assert_impl!(
     AdmitError, AdmittedFrame<'static>, CanonicalEndpoint<'static>, CoveredFrame<'static>,
-    Crc64Block<'static>, Crc64Xz, DataId, DataIdError, DataIdTuple<'static>, DataIdTupleBytes,
-    E2eEnvelope<'static>, E2eError, E2eProfile1, EchoError, EncodedEndpoint<'static>,
-    EndpointError, EnvelopeMode, FrameKind, Incarnation, OriginKind, ProtectedHeader, RefusalKind,
-    ReplayDelivery, ReplayRefusal, ReplayRoute, ReplayWindow, ReplyDescriptor, ReplyExpectation,
-    ReplyOutcome, ResponseFields, RouteResources, SequenceCounter, SequenceStamp,
-    SlotExpectation<'static>, StartMillis, VerifiedPayload<'static>
+    CoveredSpan, Crc64Block<'static>, Crc64Xz, DataId, DataIdError, DataIdTuple<'static>,
+    DataIdTupleBytes, E2eEnvelope<'static>, E2eError, E2eProfile1, EchoError,
+    EncodedEndpoint<'static>, EndpointError, EnvelopeMode, FrameKind, Incarnation, OriginKind,
+    ProtectedHeader, RefusalKind, ReplayDelivery, ReplayRefusal, ReplayRoute, ReplayWindow,
+    ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields, RouteResources,
+    SequenceCounter, SequenceStamp, SlotExpectation<'static>, StartMillis,
+    VerifiedPayload<'static>, VerifiedSpans<'static, 'static>
     => Send + Sync + Debug + PartialEq + Eq + Hash
 );
 assert_impl!(E2eEnvelope<'static> => WireEnvelope);
@@ -88,11 +89,12 @@ assert_impl!(
 
 assert_small_copy!(
     AdmitError, AdmittedFrame<'static>, CanonicalEndpoint<'static>, CoveredFrame<'static>,
-    Crc64Block<'static>, Crc64Xz, DataId, DataIdError, DataIdTuple<'static>, E2eError,
+    CoveredSpan, Crc64Block<'static>, Crc64Xz, DataId, DataIdError, DataIdTuple<'static>, E2eError,
     E2eProfile1, EchoError, EncodedEndpoint<'static>, EndpointError, EnvelopeMode, FrameKind,
     Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayDelivery, ReplayRefusal,
     ReplayRoute, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields, RouteResources,
-    SequenceCounter, SequenceStamp, SlotExpectation<'static>, StartMillis, VerifiedPayload<'static>
+    SequenceCounter, SequenceStamp, SlotExpectation<'static>, StartMillis,
+    VerifiedPayload<'static>, VerifiedSpans<'static, 'static>
     => 64
 );
 assert_small_copy!(E2eEnvelope<'static> => 80);
@@ -109,6 +111,23 @@ assert_not_impl!(DataIdTupleBytes: Clone);
 fn public_signatures() -> TestResult {
     type VerifySerializedFn =
         for<'a> fn(FrameKind, DataId, &[DataId], &'a [u8]) -> Result<VerifiedPayload<'a>, E2eError>;
+    type VerifySpansFn = for<'a, 's> fn(
+        FrameKind,
+        DataId,
+        &[DataId],
+        &'a [u8],
+        &'s [CoveredSpan],
+    ) -> Result<VerifiedSpans<'a, 's>, E2eError>;
+    type CheckIntegritySpansFn = fn(FrameKind, &[u8], &[CoveredSpan]) -> Result<(), E2eError>;
+    type ProtectOriginSpansFn = fn(
+        OriginKind,
+        DataId,
+        SequenceStamp,
+        &[u8],
+        &[CoveredSpan],
+    ) -> Result<ProtectedHeader, E2eError>;
+    type ProtectReplySpansFn =
+        fn(&ReplyDescriptor, &[u8], &[CoveredSpan]) -> Result<ProtectedHeader, E2eError>;
     type AdmitFn = for<'a> fn(
         &mut ReplayWindow,
         SlotExpectation<'_>,
@@ -121,6 +140,10 @@ fn public_signatures() -> TestResult {
     ) -> Result<ReplayDelivery, ReplayRefusal>;
 
     let verify_fn: VerifySerializedFn = E2eProfile1::verify_serialized;
+    let verify_spans_fn: VerifySpansFn = E2eProfile1::verify_spans;
+    let check_spans_fn: CheckIntegritySpansFn = E2eProfile1::check_integrity_spans;
+    let protect_origin_spans_fn: ProtectOriginSpansFn = E2eProfile1::protect_origin_spans;
+    let protect_reply_spans_fn: ProtectReplySpansFn = E2eProfile1::protect_reply_spans;
     let admit_fn: AdmitFn = ReplayWindow::admit;
     let judge_fn: JudgeFn = ReplayWindow::judge;
     let stamp_fn: fn(&[u8]) -> Option<SequenceStamp> = E2eProfile1::extract_stamp;
@@ -130,6 +153,8 @@ fn public_signatures() -> TestResult {
     let zero = FIRST?;
     let next = SequenceCounter::new(1)?;
     assert!(verify_fn(FrameKind::Topic, ID, &[ID], &[]).is_err());
+    assert!(verify_spans_fn(FrameKind::Topic, ID, &[ID], &[], &[]).is_err());
+    assert!(check_spans_fn(FrameKind::Topic, &[], &[]).is_err());
     let mut win = ReplayWindow::start(zero);
     let slot = SlotExpectation {
         route: ReplayRoute::Topic,
@@ -141,19 +166,32 @@ fn public_signatures() -> TestResult {
     assert!(judge_fn(&mut win, ReplayRoute::Topic, next).is_ok());
     assert!(stamp_fn(&[]).is_none());
     assert!(crc_fn(FrameKind::Topic, &[]).is_none());
-    let header = E2eProfile1::protect_origin(
+    let header = protect_origin_spans_fn(
         OriginKind::Topic,
         ID,
         SequenceStamp::new(zero, EPOCH_ZERO),
         &[],
+        &[],
     )?;
     assert_eq!(bytes_fn(&header).len(), 32);
+    let reply = ReplyDescriptor {
+        server_id: ID,
+        client_id: ID,
+        sent_stamp: SequenceStamp::new(zero, EPOCH_ZERO),
+        outcome: ReplyOutcome::Value,
+    };
+    assert_eq!(protect_reply_spans_fn(&reply, &[], &[])?.byte_len(), 48);
     Ok(())
 }
 
 /// Compiles only if the payload borrows the frame rather than the view.
 fn payload_outlives_the_view<'a>(view: VerifiedPayload<'a>) -> &'a [u8] {
     view.payload()
+}
+
+/// Compiles only if a verified span slice borrows the frame rather than the view or span table.
+fn span_outlives_the_view<'a>(view: VerifiedSpans<'a, '_>, idx: usize) -> Option<&'a [u8]> {
+    view.span(idx)
 }
 
 // Usable in constants.
@@ -316,6 +354,12 @@ fn verified_view_borrows_the_frame() -> TestResult {
     let view = E2eProfile1::verify_serialized(FrameKind::Topic, ID, &ids, &frame)?;
     drop(ids);
     assert!(core::ptr::eq(payload_outlives_the_view(view), &frame[32..]));
+
+    let spans = vec![CoveredSpan { offset: 0, len: 3 }];
+    let span_view = E2eProfile1::verify_spans(FrameKind::Topic, ID, &[ID], &frame, &spans)?;
+    let borrowed = span_outlives_the_view(span_view, 0).ok_or("missing span")?;
+    drop(spans);
+    assert!(core::ptr::eq(borrowed, &frame[32..]));
     Ok(())
 }
 
@@ -323,18 +367,24 @@ fn verified_view_borrows_the_frame() -> TestResult {
 #[test]
 fn debug_does_not_reveal_the_payload() -> TestResult {
     #[derive(Debug)]
-    struct Holder<'a> {
+    struct Holder<'a, 's> {
         verified: VerifiedPayload<'a>,
+        verified_spans: VerifiedSpans<'a, 's>,
         admitted: AdmittedFrame<'a>,
         covered: CoveredFrame<'a>,
         block: Crc64Block<'a>,
         running: Crc64Xz,
         header: ProtectedHeader,
     }
-    fn holder<'a>(secret: &'a [u8], frame: &'a [u8]) -> Result<Holder<'a>, Box<dyn Error>> {
+    fn holder<'a, 's>(
+        secret: &'a [u8],
+        frame: &'a [u8],
+        spans: &'s [CoveredSpan],
+    ) -> Result<Holder<'a, 's>, Box<dyn Error>> {
         let mut window = ReplayWindow::start(SequenceCounter::new(1)?);
         Ok(Holder {
             verified: E2eProfile1::verify_serialized(FrameKind::Topic, ID, &[ID], frame)?,
+            verified_spans: E2eProfile1::verify_spans(FrameKind::Topic, ID, &[ID], frame, spans)?,
             admitted: window.admit(topic_slot(4)?, frame)?,
             covered: CoveredFrame {
                 frame,
@@ -346,9 +396,17 @@ fn debug_does_not_reveal_the_payload() -> TestResult {
         })
     }
     let (first, second) = (b"token-AAAA", b"token-ZZZZ");
+    let spans = [
+        CoveredSpan { offset: 0, len: 5 },
+        CoveredSpan { offset: 5, len: 5 },
+    ];
     let frames = (topic_frame(3, 4, first)?, topic_frame(3, 4, second)?);
-    let (left, right) = (holder(first, &frames.0)?, holder(second, &frames.1)?);
+    let (left, right) = (
+        holder(first, &frames.0, &spans)?,
+        holder(second, &frames.1, &spans)?,
+    );
     assert!(left.verified != right.verified);
+    assert!(left.verified_spans != right.verified_spans);
     assert_eq!(left.admitted.payload(), first);
     assert_eq!(left.covered.payload, first);
     assert!(left.block.verify());
@@ -357,6 +415,7 @@ fn debug_does_not_reveal_the_payload() -> TestResult {
     assert!(format!("{left:?}") == format!("{right:?}"));
     assert!(format!("{left:#?}") == format!("{right:#?}"));
     assert!(format!("{:?}", left.verified).contains("payload_len: 10"));
+    assert!(format!("{:?}", left.verified_spans).contains("span_count: 2"));
     Ok(())
 }
 
@@ -515,6 +574,7 @@ fn errors_display_text_and_sources() {
         E2eError::InvalidResultCode,
         E2eError::InvalidStatusCode,
         E2eError::InvalidRefusalCode,
+        E2eError::InvalidSpan,
     ]);
     assert_nonempty_display([
         ReplayRefusal::BelowFloor,

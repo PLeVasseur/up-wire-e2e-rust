@@ -88,6 +88,13 @@ def ver0 : profile1.VerifiedPayload := { frame_octets := bytes4, header_kind := 
 def adm0 : replay.AdmittedFrame := { verified_frame := ver0, window_delivery := del0 }
 /-- `"1234"` covering `"56789"`. -/
 def cov0 : profile1.CoveredFrame := { frame := bytes4, payload := bytes5 }
+/-- A single covered span `[0, 2)` inside a payload. -/
+def span0 : profile1.CoveredSpan := { offset := 0#usize, len := 2#usize }
+/-- A single-element span slice `[span0]`. -/
+def spans0 : Slice profile1.CoveredSpan := Slice.from [span0] (by scalar_tac)
+/-- A multi-span verified view over `bytes4`. -/
+def verSpans0 : profile1.VerifiedSpans :=
+  { frame_octets := bytes4, covered_spans := spans0, header_kind := .Response }
 /-- A zeroed topic header. -/
 def hdr0 : profile1.ProtectedHeader := { raw_octets := Array.repeat 48#usize 0#u8, header_kind := .Topic }
 /-- The legal row of an ordinary failure with status 3. -/
@@ -492,6 +499,49 @@ theorem e2e_error_to_status_code_w :
 
 theorem e2e_profile1_clone_w : type_of% (e2e_profile1_clone_refines ()) :=
   e2e_profile1_clone_refines ()
+
+theorem covered_span_clone_w : type_of% (covered_span_clone_refines span0) :=
+  covered_span_clone_refines span0
+
+theorem verified_spans_clone_w : type_of% (verified_spans_clone_refines verSpans0) :=
+  verified_spans_clone_refines verSpans0
+
+theorem verified_spans_frame_kind_w : type_of% (verified_spans_frame_kind_refines verSpans0) :=
+  verified_spans_frame_kind_refines verSpans0
+
+theorem verified_spans_data_id_w : type_of% (verified_spans_data_id_refines verSpans0) :=
+  verified_spans_data_id_refines verSpans0
+
+theorem verified_spans_stamp_w : type_of% (verified_spans_stamp_refines verSpans0) :=
+  verified_spans_stamp_refines verSpans0
+
+theorem verified_spans_reply_outcome_w : type_of% (verified_spans_reply_outcome_refines verSpans0) :=
+  verified_spans_reply_outcome_refines verSpans0
+
+theorem verified_spans_check_echo_w : type_of% (verified_spans_check_echo_refines verSpans0 exp0) :=
+  verified_spans_check_echo_refines verSpans0 exp0
+
+theorem verified_spans_span_count_w : type_of% (verified_spans_span_count_refines verSpans0) :=
+  verified_spans_span_count_refines verSpans0
+
+theorem verified_spans_span_w : type_of% (verified_spans_span_refines verSpans0 0#usize) :=
+  verified_spans_span_refines verSpans0 0#usize
+
+theorem e2e_profile1_check_integrity_spans_w :
+    type_of% (e2e_profile1_check_integrity_spans_refines profile1.FrameKind.Topic bytes4 spans0) :=
+  e2e_profile1_check_integrity_spans_refines profile1.FrameKind.Topic bytes4 spans0
+
+theorem e2e_profile1_verify_spans_w :
+    type_of% (e2e_profile1_verify_spans_refines profile1.FrameKind.Topic id0 declared0 bytes4 spans0) :=
+  e2e_profile1_verify_spans_refines profile1.FrameKind.Topic id0 declared0 bytes4 spans0
+
+theorem e2e_profile1_protect_origin_spans_w :
+    type_of% (e2e_profile1_protect_origin_spans_refines profile1.OriginKind.Request id0 stamp0 bytes4 spans0) :=
+  e2e_profile1_protect_origin_spans_refines profile1.OriginKind.Request id0 stamp0 bytes4 spans0
+
+theorem e2e_profile1_protect_reply_spans_w :
+    type_of% (e2e_profile1_protect_reply_spans_refines rep0 bytes4 spans0) :=
+  e2e_profile1_protect_reply_spans_refines rep0 bytes4 spans0
 
 theorem envelope_mode_clone_w : type_of% (envelope_mode_clone_refines envMode0) :=
   envelope_mode_clone_refines envMode0

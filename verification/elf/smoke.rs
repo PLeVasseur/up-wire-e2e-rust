@@ -8,9 +8,9 @@ use core::hint::black_box;
 use up_core::wire::{decode_framed, encode_framed, WireCodec};
 use up_core::{UStatusCode, WireFormatId};
 use up_wire_e2e::{
-    sha256, AdmitError, CanonicalEndpoint, CoveredFrame, Crc64Block, Crc64Xz, DataId, DataIdError,
-    DataIdTuple, E2eEnvelope, E2eError, E2eProfile1, EchoError, EndpointError, FrameKind,
-    Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute,
+    sha256, AdmitError, CanonicalEndpoint, CoveredFrame, CoveredSpan, Crc64Block, Crc64Xz, DataId,
+    DataIdError, DataIdTuple, E2eEnvelope, E2eError, E2eProfile1, EchoError, EndpointError,
+    FrameKind, Incarnation, OriginKind, ProtectedHeader, RefusalKind, ReplayRefusal, ReplayRoute,
     ReplayWindow, ReplyDescriptor, ReplyExpectation, ReplyOutcome, ResponseFields, RouteResources,
     SequenceCounter, SequenceStamp, SlotExpectation, StartMillis,
 };
@@ -783,6 +783,51 @@ fn smoke_profile1(check: &mut dyn FnMut(&'static str, bool)) {
             kind.header_size() == size && kind.crc_offset() == offset,
         );
     }
+
+    // Multi-span Profile 1: adjacent spans equal contiguous CRC; non-adjacent spans ignore padding.
+    let adj = [
+        CoveredSpan { offset: 0, len: 4 },
+        CoveredSpan { offset: 4, len: 5 },
+    ];
+    let Ok(adj_hdr) =
+        E2eProfile1::protect_origin_spans(OriginKind::Topic, id, stamp, payload, &adj)
+    else {
+        check("multi-span adjacent protect", false);
+        return;
+    };
+    check(
+        "multi-span adjacent eq",
+        adj_hdr.as_bytes() == hdr.as_bytes(),
+    );
+    let mut padded = [0u8; 16];
+    padded[0..4].copy_from_slice(b"ABCD");
+    padded[4..8].copy_from_slice(&[0xaa, 0xbb, 0xcc, 0xdd]);
+    padded[8..12].copy_from_slice(b"WXYZ");
+    padded[12..16].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
+    let non_adj = [
+        CoveredSpan { offset: 0, len: 4 },
+        CoveredSpan { offset: 8, len: 4 },
+    ];
+    let Ok(na_hdr) =
+        E2eProfile1::protect_origin_spans(OriginKind::Topic, id, stamp, &padded, &non_adj)
+    else {
+        check("multi-span non-adjacent protect", false);
+        return;
+    };
+    let na_len = assemble(&na_hdr, &padded, &mut frame);
+    frame[32 + 5] ^= 0xff;
+    frame[32 + 14] ^= 0xff;
+    check(
+        "multi-span padding ignored",
+        E2eProfile1::verify_spans(FrameKind::Topic, id, &declared, &frame[..na_len], &non_adj)
+            .is_ok_and(|v| v.span(0) == Some(b"ABCD") && v.span(1) == Some(b"WXYZ")),
+    );
+    frame[32 + 9] ^= 0x01;
+    check(
+        "multi-span bit flip caught",
+        E2eProfile1::verify_spans(FrameKind::Topic, id, &declared, &frame[..na_len], &non_adj)
+            == Err(E2eError::Corrupt),
+    );
 }
 
 pub fn up_smoke(check: &mut dyn FnMut(&'static str, bool)) {

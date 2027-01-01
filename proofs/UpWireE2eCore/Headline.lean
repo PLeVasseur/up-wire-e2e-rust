@@ -858,6 +858,146 @@ theorem e2e_profile1_clone_refines (x : profile1.E2eProfile1) :
     ∃ r, profile1.E2eProfile1.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
   ⟨x, rfl, rfl⟩
 
+theorem covered_span_clone_refines (x : profile1.CoveredSpan) :
+    ∃ r, profile1.CoveredSpan.Insts.CoreCloneClone.clone x = ok r ∧
+      (r = x ∧ ∀ bs : Bytes, (bs.drop r.offset.val).take r.len.val = (bs.drop x.offset.val).take x.len.val) :=
+  ⟨x, rfl, rfl, fun _ => rfl⟩
+
+theorem verified_spans_clone_refines (x : profile1.VerifiedSpans) :
+    ∃ r, profile1.VerifiedSpans.Insts.CoreCloneClone.clone x = ok r ∧
+      (r = x ∧ E2E.stamp (oct r.frame_octets) = E2E.stamp (oct x.frame_octets)) :=
+  ⟨x, rfl, rfl, rfl⟩
+
+theorem verified_spans_frame_kind_refines (v : profile1.VerifiedSpans) :
+    ∃ k, profile1.VerifiedSpans.impl.frame_kind v = ok k ∧
+      (k = v.header_kind ∧
+        (VerifiedSpansWF v → E2E.headerSize (absFrameKind k) ≤ (oct v.frame_octets).length)) :=
+  ⟨v.header_kind, rfl, rfl, verified_spans_header_present⟩
+
+theorem verified_spans_data_id_refines (v : profile1.VerifiedSpans) :
+    ∃ d, profile1.VerifiedSpans.impl.data_id v = ok d ∧ d.raw.val = E2E.field (oct v.frame_octets) 0 4 :=
+  ok_of_spec (read_data_id_spec v.frame_octets 0#usize)
+
+theorem verified_spans_stamp_refines (v : profile1.VerifiedSpans) :
+    ∃ s, profile1.VerifiedSpans.impl.stamp v = ok s ∧ absStamp s = E2E.stamp (oct v.frame_octets) ∧ StampWF s :=
+  ok_of_spec (read_stamp_spec v.frame_octets)
+
+theorem verified_spans_reply_outcome_refines (v : profile1.VerifiedSpans) :
+    ∃ r, profile1.VerifiedSpans.impl.reply_outcome v = ok r ∧
+      match r with
+      | some o => v.header_kind = .Response ∧ OutcomeWF o ∧
+          outcomeRow o = (E2E.field (oct v.frame_octets) 29 1, E2E.field (oct v.frame_octets) 30 2,
+            E2E.field (oct v.frame_octets) 32 1)
+      | none => VerifiedSpansWF v → absFrameKind v.header_kind ≠ .response := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (verified_spans_reply_outcome_spec v)
+  refine ⟨r, h, ?_⟩
+  rcases r with _ | o
+  · intro hv hk
+    have h1 := hr hk
+    rw [verified_spans_row_legal hv hk] at h1
+    exact absurd h1 (by simp)
+  · exact hr
+
+theorem verified_spans_check_echo_refines (v : profile1.VerifiedSpans)
+    (e : response.ReplyExpectation) :
+    ∃ r, profile1.VerifiedSpans.impl.check_echo v e = ok r ∧
+      match r with
+      | .Ok () => v.header_kind = .Response ∧ E2E.echoes (absReplyExpectation e) (oct v.frame_octets) = true
+      | .Err c => ¬ (v.header_kind = .Response ∧ E2E.echoes (absReplyExpectation e) (oct v.frame_octets) = true) ∧
+          EchoCause (absReplyExpectation e) v.header_kind (oct v.frame_octets) c :=
+  ok_of_spec (verified_spans_check_echo_spec v e)
+
+theorem verified_spans_span_count_refines (v : profile1.VerifiedSpans) :
+    ∃ n, profile1.VerifiedSpans.impl.span_count v = ok n ∧
+      (n.val = v.covered_spans.val.length ∧
+        (VerifiedSpansWF v →
+          E2E.integrity (absFrameKind v.header_kind) (oct v.frame_octets)
+            (coveredSpansBytes ((oct v.frame_octets).drop (E2E.headerSize (absFrameKind v.header_kind)))
+              v.covered_spans.val) true = true)) :=
+  ⟨v.covered_spans.len, rfl, rfl, fun h => h.2⟩
+
+theorem verified_spans_span_refines (v : profile1.VerifiedSpans) (idx : Usize) :
+    ∃ r, profile1.VerifiedSpans.impl.span v idx = ok r ∧
+      let payload := (oct v.frame_octets).drop (E2E.headerSize (absFrameKind v.header_kind))
+      match r with
+      | some s =>
+          ∃ hlt : idx.val < v.covered_spans.val.length,
+            let sp := v.covered_spans.val[idx.val]'hlt
+            E2E.headerSize (absFrameKind v.header_kind) ≤ (oct v.frame_octets).length ∧
+            sp.offset.val + sp.len.val ≤ payload.length ∧
+            oct s = (payload.drop sp.offset.val).take sp.len.val
+      | none =>
+          ∀ hlt : idx.val < v.covered_spans.val.length,
+            let sp := v.covered_spans.val[idx.val]'hlt
+            ¬ (E2E.headerSize (absFrameKind v.header_kind) ≤ (oct v.frame_octets).length ∧
+               sp.offset.val + sp.len.val ≤ payload.length) :=
+  ok_of_spec (verified_spans_span_spec v idx)
+
+theorem e2e_profile1_check_integrity_spans_refines (k : profile1.FrameKind) (f : Slice U8)
+    (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.check_integrity_spans k f spans = ok r ∧
+      let payload := (oct f).drop (E2E.headerSize (absFrameKind k))
+      let covered := coveredSpansBytes payload spans.val
+      match r with
+      | .Ok () =>
+          spansValid payload 0 spans.val = true ∧
+          E2E.integrity (absFrameKind k) (oct f) covered true = true
+      | .Err e =>
+          (spansValid payload 0 spans.val = false ∨
+            E2E.integrity (absFrameKind k) (oct f) covered true = false) ∧
+          absFault? e = some .corrupt :=
+  ok_of_spec (check_integrity_spans_spec k f spans)
+
+theorem e2e_profile1_verify_spans_refines (k : profile1.FrameKind) (expected : data_id.DataId)
+    (declared : Slice data_id.DataId) (f : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.verify_spans k expected declared f spans = ok r ∧
+      let payload := (oct f).drop (E2E.headerSize (absFrameKind k))
+      let covered := coveredSpansBytes payload spans.val
+      match r with
+      | .Ok v =>
+          spansValid payload 0 spans.val = true ∧
+          E2E.integrity (absFrameKind k) (oct f) covered true = true ∧
+          E2E.classifyID (absNumbers expected declared) (E2E.field (oct f) 0 4) = none ∧
+          v.frame_octets = f ∧ v.covered_spans = spans ∧ v.header_kind = k ∧ VerifiedSpansWF v
+      | .Err e =>
+          ∃ fault, absFault? e = some fault ∧
+            (if spansValid payload 0 spans.val && E2E.integrity (absFrameKind k) (oct f) covered true
+             then E2E.classifyID (absNumbers expected declared) (E2E.field (oct f) 0 4)
+             else some .corrupt) = some fault := by
+  obtain ⟨r, h, hr⟩ := ok_of_spec (verify_spans_spec k expected declared f spans)
+  refine ⟨r, h, ?_⟩
+  rcases r with v | e
+  · obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hr
+    exact ⟨h1, h2, h3, h4, h5, h6, by rw [VerifiedSpansWF, h4, h5, h6]; exact ⟨h1, h2⟩⟩
+  · exact hr
+
+theorem e2e_profile1_protect_origin_spans_refines (kind : profile1.OriginKind)
+    (origin_id : data_id.DataId) (s : stamp.SequenceStamp) (payload : Slice U8)
+    (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.protect_origin_spans kind origin_id s payload spans = ok r ∧
+      let rpc := isRequest kind
+      let extent := (if rpc then 48 else 32) + payload.val.length
+      if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
+      else if spansValid (oct payload) 0 spans.val = false then r = .Err .InvalidSpan
+      else ∃ ph, r = .Ok ph ∧
+        let front := E2E.originHeader (absOrigin origin_id s) (BitVec.ofNat 32 extent) rpc
+        ph.header_kind = (if rpc then .Request else .Topic) ∧
+        absProtectedHeader ph =
+          front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat :=
+  ok_of_spec (protect_origin_spans_spec kind origin_id s payload spans)
+
+theorem e2e_profile1_protect_reply_spans_refines (reply : response.ReplyDescriptor)
+    (payload : Slice U8) (spans : Slice profile1.CoveredSpan) :
+    ∃ r, profile1.E2eProfile1.impl.protect_reply_spans reply payload spans = ok r ∧
+      let extent := 48 + payload.val.length
+      if extent ≥ 2 ^ 32 then r = .Err .ExtentOverflow
+      else if spansValid (oct payload) 0 spans.val = false then r = .Err .InvalidSpan
+      else ∃ ph, r = .Ok ph ∧ ph.header_kind = .Response ∧
+        (ReplyWF reply → ∃ front, E2E.replyHeader (absReply reply) extent = .ok front ∧
+          absProtectedHeader ph =
+            front ++ writeBE 8 (E2E.crc (front ++ coveredSpansBytes (oct payload) spans.val)).toNat) :=
+  ok_of_spec (protect_reply_spans_spec reply payload spans)
+
 /-! ## `envelope` -/
 
 theorem envelope_mode_clone_refines (x : envelope.EnvelopeMode) :
