@@ -371,7 +371,7 @@ jobs:
           cargo +1.100.1 metadata --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked --format-version 1 > /dev/null
           cargo +1.100.1 pkgid --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked -p up-core
           cargo +1.100.1 clippy --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked --all-targets -- -D warnings
-          cargo +1.100.1 deny --manifest-path verification/diagnostics/wire-interop/Cargo.toml --config verification/diagnostics/wire-interop/deny.toml --locked check bans licenses sources
+          cargo +1.100.1 deny --manifest-path verification/diagnostics/wire-interop/Cargo.toml --config verification/diagnostics/wire-interop/deny.toml --locked check
           cargo +1.100.1 test --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked -- --nocapture
           git diff --exit-code verification/diagnostics/wire-interop/Cargo.lock
 
