@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace UpWireE2eCore
 
 /-- [up_core::status::UCode]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 122:0-122:14
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 122:0-122:14
     Name pattern: [up_core::status::UCode]
     Visibility: public -/
 @[discriminant isize, rust_type "up_core::status::UCode"]
@@ -46,7 +46,7 @@ inductive up_core.status.UCode where
 | Unauthenticated : up_core.status.UCode
 
 /-- [up_core::status::UStatusCode]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 358:0-358:22
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 358:0-358:22
     Name pattern: [up_core::status::UStatusCode]
     Visibility: public -/
 @[rust_type "up_core::status::UStatusCode"]
@@ -54,7 +54,7 @@ structure up_core.status.UStatusCode where
   raw : Std.I32
 
 /-- [up_core::status::RefusalCode]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 688:0-688:22
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 688:0-688:22
     Name pattern: [up_core::status::RefusalCode]
     Visibility: public -/
 @[rust_type "up_core::status::RefusalCode"]
@@ -62,7 +62,7 @@ structure up_core.status.RefusalCode where
   refused_code : up_core.status.UCode
 
 /-- Trait declaration: [up_core::wire::WireEnvelope]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/wire.rs', lines 101:0-101:22
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/wire.rs', lines 104:0-104:22
     Name pattern: [up_core::wire::WireEnvelope]
     Visibility: public -/
 @[rust_trait "up_core::wire::WireEnvelope"]
@@ -144,13 +144,13 @@ structure data_id.EncodedEndpoint where
   encoded_fields : Array Std.U8 7#usize
 
 /-- [up_wire_e2e::data_id::DataId]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 354:0-357:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 348:0-351:1
     Visibility: public -/
 structure data_id.DataId where
   raw : Std.U32
 
 /-- [up_wire_e2e::data_id::DataIdTuple]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 536:0-541:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 530:0-535:1
     Visibility: public -/
 structure data_id.DataIdTuple where
   kind_wire_tag : Std.U8
@@ -159,14 +159,14 @@ structure data_id.DataIdTuple where
   sink_endpoint : Option data_id.EncodedEndpoint
 
 /-- [up_wire_e2e::data_id::DataIdTupleBytes]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 510:0-514:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 504:0-508:1
     Visibility: public -/
 structure data_id.DataIdTupleBytes where
   octets : Array Std.U8 292#usize
   active_len : Std.Usize
 
 /-- [up_wire_e2e::data_id::RouteResources]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 482:0-489:1
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 476:0-483:1
     Visibility: public -/
 structure data_id.RouteResources where
   source : Std.U16

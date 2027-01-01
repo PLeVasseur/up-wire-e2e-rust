@@ -115,6 +115,7 @@ impl<'d> E2eEnvelope<'d> {
 
     /// Declared sender Data-ID set checked during [`WireEnvelope::verify`].
     #[inline]
+    #[must_use]
     pub const fn declared(&self) -> &'d [DataId] {
         self.declared
     }

@@ -23,7 +23,7 @@ set_option maxRecDepth 2048
 namespace UpWireE2eCore
 
 /-- [up_core::status::{up_core::status::UCode}::to_i32]:
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 166:4-166:36
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 166:4-166:36
     Name pattern: [up_core::status::{up_core::status::UCode}::to_i32]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UCode}::to_i32"]
@@ -49,7 +49,7 @@ def up_core.status.UCode.impl.to_i32
   | up_core.status.UCode.Unauthenticated => ok 16#i32
 
 /-- [up_core::status::{up_core::status::UCode}::from_i32]:
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 200:4-200:51
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 200:4-200:51
     Name pattern: [up_core::status::{up_core::status::UCode}::from_i32]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UCode}::from_i32"]
@@ -76,7 +76,7 @@ def up_core.status.UCode.impl.from_i32
   | _ => ok none
 
 /-- [up_core::status::{up_core::status::UCode}::is_ok]:
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 232:4-232:36
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 232:4-232:36
     Name pattern: [up_core::status::{up_core::status::UCode}::is_ok]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UCode}::is_ok"]
@@ -102,7 +102,7 @@ def up_core.status.UCode.impl.is_ok
   | up_core.status.UCode.Unauthenticated => ok false
 
 /-- [up_core::status::{up_core::status::UStatusCode}::from_code]:
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 406:4-406:47
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 406:4-406:47
     Name pattern: [up_core::status::{up_core::status::UStatusCode}::from_code]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UStatusCode}::from_code"]
@@ -112,7 +112,7 @@ def up_core.status.UStatusCode.impl.from_code
   ok { raw := i }
 
 /-- [up_core::status::{up_core::status::UStatusCode}::INVALID_ARGUMENT]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 370:4-370:36
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 370:4-370:36
     Name pattern: [up_core::status::{up_core::status::UStatusCode}::INVALID_ARGUMENT]
     Visibility: public -/
 @[global_simps, irreducible, rust_const
@@ -123,7 +123,7 @@ def up_core.status.UStatusCode.impl.INVALID_ARGUMENT
     up_core.status.UCode.InvalidArgument
 
 /-- [up_core::status::{up_core::status::UStatusCode}::PERMISSION_DENIED]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 378:4-378:37
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 378:4-378:37
     Name pattern: [up_core::status::{up_core::status::UStatusCode}::PERMISSION_DENIED]
     Visibility: public -/
 @[global_simps, irreducible, rust_const
@@ -134,7 +134,7 @@ def up_core.status.UStatusCode.impl.PERMISSION_DENIED
     up_core.status.UCode.PermissionDenied
 
 /-- [up_core::status::{up_core::status::UStatusCode}::OUT_OF_RANGE]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 386:4-386:32
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 386:4-386:32
     Name pattern: [up_core::status::{up_core::status::UStatusCode}::OUT_OF_RANGE]
     Visibility: public -/
 @[global_simps, irreducible, rust_const
@@ -144,7 +144,7 @@ def up_core.status.UStatusCode.impl.OUT_OF_RANGE
   up_core.status.UStatusCode.impl.from_code up_core.status.UCode.OutOfRange
 
 /-- [up_core::status::{up_core::status::UStatusCode}::DATA_LOSS]
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 394:4-394:29
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 394:4-394:29
     Name pattern: [up_core::status::{up_core::status::UStatusCode}::DATA_LOSS]
     Visibility: public -/
 @[global_simps, irreducible, rust_const
@@ -154,7 +154,7 @@ def up_core.status.UStatusCode.impl.DATA_LOSS
   up_core.status.UStatusCode.impl.from_code up_core.status.UCode.DataLoss
 
 /-- [up_core::status::{up_core::status::UStatusCode}::raw_code]:
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 412:4-412:38
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 412:4-412:38
     Name pattern: [up_core::status::{up_core::status::UStatusCode}::raw_code]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::UStatusCode}::raw_code"]
@@ -163,7 +163,7 @@ def up_core.status.UStatusCode.impl.raw_code
   ok self.raw
 
 /-- [up_core::status::{up_core::status::RefusalCode}::from_code]:
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 760:4-760:55
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 760:4-760:55
     Name pattern: [up_core::status::{up_core::status::RefusalCode}::from_code]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::RefusalCode}::from_code"]
@@ -177,7 +177,7 @@ def up_core.status.RefusalCode.impl.from_code
   else ok (some { refused_code := code })
 
 /-- [up_core::status::{up_core::status::RefusalCode}::code]:
-    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/f6e85c3/safety-core/crates/up-core/src/status.rs', lines 770:4-770:36
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/49c07c4/safety-core/crates/up-core/src/status.rs', lines 770:4-770:36
     Name pattern: [up_core::status::{up_core::status::RefusalCode}::code]
     Visibility: public -/
 @[rust_fun "up_core::status::{up_core::status::RefusalCode}::code"]
@@ -1418,7 +1418,7 @@ def data_id.slice_byte
   | some _ => ok o
 
 /-- [up_wire_e2e::data_id::step_ipv_future_phase]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 236:0-263:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 236:0-257:1 -/
 def data_id.step_ipv_future_phase
   (phase : Std.U8) (octet : Std.U8) : Result Std.U8 := do
   match phase with
@@ -1447,7 +1447,7 @@ def data_id.step_ipv_future_phase
   | _ => ok 4#u8
 
 /-- [up_wire_e2e::data_id::is_canonical_ipv_future]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 274:4-277:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 268:4-271:5 -/
 @[rust_loop_body]
 def data_id.is_canonical_ipv_future_loop.body
   (inside : Slice Std.U8) (idx : Std.Usize) (phase : Std.U8) :
@@ -1464,7 +1464,7 @@ def data_id.is_canonical_ipv_future_loop.body
     ok (cont (idx1, phase1))
 
 /-- [up_wire_e2e::data_id::is_canonical_ipv_future]: loop 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 274:4-277:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 268:4-271:5 -/
 @[rust_loop]
 def data_id.is_canonical_ipv_future_loop
   (idx : Std.Usize) (inside : Slice Std.U8) (phase : Std.U8) :
@@ -1476,7 +1476,7 @@ def data_id.is_canonical_ipv_future_loop
     (idx, phase)
 
 /-- [up_wire_e2e::data_id::is_canonical_ipv_future]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 267:0-279:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 261:0-273:1 -/
 def data_id.is_canonical_ipv_future (inside : Slice Std.U8) : Result Bool := do
   let o ← data_id.slice_byte inside 0#usize
   match o with
@@ -1489,7 +1489,7 @@ def data_id.is_canonical_ipv_future (inside : Slice Std.U8) : Result Bool := do
     | _ => ok false
 
 /-- [up_wire_e2e::data_id::is_canonical_authority]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 295:4-302:1 -/
 @[rust_loop_body]
 def data_id.is_canonical_authority_loop0.body
   (bytes : Slice Std.U8) (idx : Std.Usize) :
@@ -1509,7 +1509,7 @@ def data_id.is_canonical_authority_loop0.body
     else ok (done false)
 
 /-- [up_wire_e2e::data_id::is_canonical_authority]: loop 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 295:4-302:1 -/
 @[rust_loop]
 def data_id.is_canonical_authority_loop0
   (idx : Std.Usize) (bytes : Slice Std.U8) : Result Bool := do
@@ -1518,7 +1518,7 @@ def data_id.is_canonical_authority_loop0
     idx
 
 /-- [up_wire_e2e::data_id::is_canonical_authority]: loop body 1:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 295:4-302:1 -/
 @[rust_loop_body]
 def data_id.is_canonical_authority_loop1.body
   (bytes : Slice Std.U8) (idx : Std.Usize) :
@@ -1538,7 +1538,7 @@ def data_id.is_canonical_authority_loop1.body
     else ok (done false)
 
 /-- [up_wire_e2e::data_id::is_canonical_authority]: loop 1:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 301:4-308:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 295:4-302:1 -/
 @[rust_loop]
 def data_id.is_canonical_authority_loop1
   (idx : Std.Usize) (bytes : Slice Std.U8) : Result Bool := do
@@ -1547,7 +1547,7 @@ def data_id.is_canonical_authority_loop1
     idx
 
 /-- [up_wire_e2e::data_id::is_canonical_authority]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 285:0-308:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 279:0-302:1 -/
 def data_id.is_canonical_authority (bytes : Slice Std.U8) : Result Bool := do
   let i := Slice.len bytes
   if i >= 2#usize
@@ -1584,7 +1584,7 @@ def data_id.is_canonical_authority (bytes : Slice Std.U8) : Result Bool := do
   else data_id.is_canonical_authority_loop1 0#usize bytes
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::CanonicalEndpoint<'a>}::encode_bytes]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 317:4-347:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 311:4-341:5
     Visibility: public -/
 def data_id.CanonicalEndpoint.impl.encode_bytes
   (self : data_id.CanonicalEndpoint) :
@@ -1647,34 +1647,34 @@ def data_id.CanonicalEndpoint.impl.encode_bytes
     else ok (core.result.Result.Err data_id.EndpointError.AuthorityNotAscii)
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataId}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 352:15-352:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 346:15-346:20
     Visibility: public -/
 def data_id.DataId.Insts.CoreCloneClone.clone
   (self : data_id.DataId) : Result data_id.DataId := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataId}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 352:15-352:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 346:15-346:20 -/
 @[reducible]
 def data_id.DataId.Insts.CoreCloneClone : core.clone.Clone data_id.DataId := {
   clone := data_id.DataId.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::DataId}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 352:9-352:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 346:9-346:13 -/
 @[reducible]
 def data_id.DataId.Insts.CoreMarkerCopy : core.marker.Copy data_id.DataId := {
   cloneInst := data_id.DataId.Insts.CoreCloneClone
 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::new]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 361:4-363:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 355:4-357:5
     Visibility: public -/
 def data_id.DataId.impl.new (raw : Std.U32) : Result data_id.DataId := do
   ok { raw }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::from_digest]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 366:4-370:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 360:4-364:5
     Visibility: public -/
 def data_id.DataId.impl.from_digest
   (digest : Array Std.U8 32#usize) : Result data_id.DataId := do
@@ -1684,14 +1684,14 @@ def data_id.DataId.impl.from_digest
   ok { raw := i1 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::to_big_endian]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 375:4-377:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 369:4-371:5
     Visibility: public -/
 def data_id.DataId.impl.to_big_endian
   (self : data_id.DataId) : Result (Array Std.U8 4#usize) := do
   checksum.encode_u32_big_endian self.raw
 
 /-- [up_wire_e2e::data_id::write_slice]: loop body 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 546:4-551:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 540:4-545:5 -/
 @[rust_loop_body]
 def data_id.write_slice_loop.body
   (offset : Std.Usize) (src : Slice Std.U8) (idx : Std.Usize)
@@ -1715,7 +1715,7 @@ def data_id.write_slice_loop.body
     ok (cont (idx1, dest1))
 
 /-- [up_wire_e2e::data_id::write_slice]: loop 0:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 546:4-551:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 540:4-545:5 -/
 @[rust_loop]
 def data_id.write_slice_loop
   (idx : Std.Usize) (dest : Slice Std.U8) (offset : Std.Usize)
@@ -1727,7 +1727,7 @@ def data_id.write_slice_loop
     (idx, dest)
 
 /-- [up_wire_e2e::data_id::write_slice]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 544:0-552:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 538:0-546:1 -/
 @[reducible]
 def data_id.write_slice
   (dest : Slice Std.U8) (offset : Std.Usize) (src : Slice Std.U8) :
@@ -1736,7 +1736,7 @@ def data_id.write_slice
   data_id.write_slice_loop 0#usize dest offset src
 
 /-- [up_wire_e2e::data_id::write_encoded_endpoint]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 555:0-562:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 549:0-556:1 -/
 def data_id.write_encoded_endpoint
   (dest : Slice Std.U8) (offset : Std.Usize)
   (endpoint : data_id.EncodedEndpoint) :
@@ -1755,7 +1755,7 @@ def data_id.write_encoded_endpoint
   ok (i1, dest3)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::write_tuple]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 817:4-833:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 811:4-827:5 -/
 def data_id.DataIdTuple.impl.write_tuple
   (self : data_id.DataIdTuple) (buffer : Array Std.U8 292#usize) :
   Result (Std.Usize × (Array Std.U8 292#usize))
@@ -1798,7 +1798,7 @@ def data_id.DataIdTuple.impl.write_tuple
     ok (i1, buffer6)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::materialize]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 804:4-813:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 798:4-807:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.materialize
   (self : data_id.DataIdTuple) : Result data_id.DataIdTupleBytes := do
@@ -1807,7 +1807,7 @@ def data_id.DataIdTuple.impl.materialize
   ok { octets := a1, active_len := i }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTupleBytes}::as_bytes]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 519:4-524:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 513:4-518:5
     Visibility: public -/
 def data_id.DataIdTupleBytes.impl.as_bytes
   (self : data_id.DataIdTupleBytes) : Result (Slice Std.U8) := do
@@ -1820,7 +1820,7 @@ def data_id.DataIdTupleBytes.impl.as_bytes
   | some bytes => ok bytes
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::derive_id]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 836:4-843:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 830:4-837:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.derive_id
   (self : data_id.DataIdTuple) : Result data_id.DataId := do
@@ -1832,7 +1832,7 @@ def data_id.DataIdTuple.impl.derive_id
   | some digest => data_id.DataId.impl.from_digest digest
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::is_method_resource]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 656:4-658:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 650:4-652:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.is_method_resource
   (resource : Std.U16) : Result Bool := do
@@ -1841,7 +1841,7 @@ def data_id.DataIdTuple.impl.is_method_resource
   else ok false
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::is_topic_resource]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 650:4-652:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 644:4-646:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.is_topic_resource
   (resource : Std.U16) : Result Bool := do
@@ -1850,7 +1850,7 @@ def data_id.DataIdTuple.impl.is_topic_resource
   else ok false
 
 /-- [up_wire_e2e::data_id::check_topic_route]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 565:0-573:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 559:0-567:1 -/
 def data_id.check_topic_route
   (resources : data_id.RouteResources) :
   Result (core.result.Result Unit data_id.DataIdError)
@@ -1865,7 +1865,7 @@ def data_id.check_topic_route
   else ok (core.result.Result.Err data_id.DataIdError.SourceResource)
 
 /-- [up_wire_e2e::data_id::check_kind_resources]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 579:0-618:1 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 573:0-612:1 -/
 def data_id.check_kind_resources
   (kind : data_id.TupleKind) (resources : data_id.RouteResources) :
   Result (core.result.Result Unit data_id.DataIdError)
@@ -1915,7 +1915,7 @@ def data_id.check_kind_resources
       | core.result.Result.Err _ => ok r
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::build_inner]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 691:4-726:5 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 685:4-720:5 -/
 def data_id.DataIdTuple.impl.build_inner
   (kind : data_id.TupleKind) (source : data_id.CanonicalEndpoint)
   (route_resource : Std.U16) (sink : Option data_id.CanonicalEndpoint) :
@@ -1964,7 +1964,7 @@ def data_id.DataIdTuple.impl.build_inner
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_publish]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 734:4-739:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 728:4-733:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_publish
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -1974,7 +1974,7 @@ def data_id.DataIdTuple.impl.for_publish
     route_resource none
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_publish]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 402:4-410:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 396:4-404:5
     Visibility: public -/
 def data_id.DataId.impl.derive_publish
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -1988,7 +1988,7 @@ def data_id.DataId.impl.derive_publish
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_request]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 748:4-754:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 742:4-748:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_request
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -1999,7 +1999,7 @@ def data_id.DataIdTuple.impl.for_request
     route_resource (some sink)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_request]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 417:4-426:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 411:4-420:5
     Visibility: public -/
 def data_id.DataId.impl.derive_request
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -2014,7 +2014,7 @@ def data_id.DataId.impl.derive_request
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_response]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 762:4-767:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 756:4-761:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_response
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -2024,7 +2024,7 @@ def data_id.DataIdTuple.impl.for_response
     route_resource none
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_response]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 433:4-441:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 427:4-435:5
     Visibility: public -/
 def data_id.DataId.impl.derive_response
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16) :
@@ -2038,7 +2038,7 @@ def data_id.DataId.impl.derive_response
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::for_notification]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 776:4-782:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 770:4-776:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.for_notification
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -2049,7 +2049,7 @@ def data_id.DataIdTuple.impl.for_notification
     route_resource (some sink)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_notification]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 448:4-457:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 442:4-451:5
     Visibility: public -/
 def data_id.DataId.impl.derive_notification
   (source : data_id.CanonicalEndpoint) (route_resource : Std.U16)
@@ -2065,7 +2065,7 @@ def data_id.DataId.impl.derive_notification
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::from_wire_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 790:4-800:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 784:4-794:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.from_wire_tag
   (kind_tag : Std.U8) (source : data_id.CanonicalEndpoint)
@@ -2079,7 +2079,7 @@ def data_id.DataIdTuple.impl.from_wire_tag
     data_id.DataIdTuple.impl.build_inner kind source route_resource sink
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::derive_from_wire_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 464:4-474:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 458:4-468:5
     Visibility: public -/
 def data_id.DataId.impl.derive_from_wire_tag
   (kind_tag : Std.U8) (source : data_id.CanonicalEndpoint)
@@ -2095,14 +2095,14 @@ def data_id.DataId.impl.derive_from_wire_tag
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::RouteResources}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 480:15-480:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 474:15-474:20
     Visibility: public -/
 def data_id.RouteResources.Insts.CoreCloneClone.clone
   (self : data_id.RouteResources) : Result data_id.RouteResources := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::RouteResources}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 480:15-480:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 474:15-474:20 -/
 @[reducible]
 def data_id.RouteResources.Insts.CoreCloneClone : core.clone.Clone
   data_id.RouteResources := {
@@ -2110,7 +2110,7 @@ def data_id.RouteResources.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::RouteResources}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 480:9-480:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 474:9-474:13 -/
 @[reducible]
 def data_id.RouteResources.Insts.CoreMarkerCopy : core.marker.Copy
   data_id.RouteResources := {
@@ -2118,14 +2118,14 @@ def data_id.RouteResources.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataIdTuple<'a>}::clone]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 534:15-534:20
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 528:15-528:20
     Visibility: public -/
 def data_id.DataIdTuple.Insts.CoreCloneClone.clone
   (self : data_id.DataIdTuple) : Result data_id.DataIdTuple := do
   ok self
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataIdTuple<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 534:15-534:20 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 528:15-528:20 -/
 @[reducible]
 def data_id.DataIdTuple.Insts.CoreCloneClone : core.clone.Clone
   data_id.DataIdTuple := {
@@ -2133,7 +2133,7 @@ def data_id.DataIdTuple.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_e2e::data_id::{impl core::marker::Copy for up_wire_e2e::data_id::DataIdTuple<'a>}]
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 534:9-534:13 -/
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 528:9-528:13 -/
 @[reducible]
 def data_id.DataIdTuple.Insts.CoreMarkerCopy : core.marker.Copy
   data_id.DataIdTuple := {
@@ -2141,35 +2141,35 @@ def data_id.DataIdTuple.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::kind_tag]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 624:4-626:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 618:4-620:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.kind_tag
   (self : data_id.DataIdTuple) : Result Std.U8 := do
   ok self.kind_wire_tag
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::sender]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 630:4-632:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 624:4-626:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.sender
   (self : data_id.DataIdTuple) : Result data_id.EncodedEndpoint := do
   ok self.source_endpoint
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::route_octets]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 637:4-639:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 631:4-633:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.route_octets
   (self : data_id.DataIdTuple) : Result (Array Std.U8 2#usize) := do
   ok self.route_wire_octets
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::sink]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 644:4-646:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 638:4-640:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.sink
   (self : data_id.DataIdTuple) : Result (Option data_id.EncodedEndpoint) := do
   ok self.sink_endpoint
 
 /-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataIdTuple<'a>}::check_wire_resources]:
-    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 681:4-689:5
+    Source: 'crates/up-wire-e2e/src/data_id.rs', lines 675:4-683:5
     Visibility: public -/
 def data_id.DataIdTuple.impl.check_wire_resources
   (kind_tag : Std.U8) (resources : data_id.RouteResources) :
@@ -2253,7 +2253,7 @@ def envelope.E2eEnvelope.impl.mode
   ok self.mode
 
 /-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::declared]:
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 118:4-120:5
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 119:4-121:5
     Visibility: public -/
 def envelope.E2eEnvelope.impl.declared
   (self : envelope.E2eEnvelope) : Result (Slice data_id.DataId) := do
@@ -2269,7 +2269,7 @@ def profile1.OriginKind.impl.frame_kind
   | profile1.OriginKind.Request => ok profile1.FrameKind.Request
 
 /-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::frame_kind]:
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 124:4-129:5
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 125:4-130:5
     Visibility: public -/
 def envelope.E2eEnvelope.impl.frame_kind
   (self : envelope.E2eEnvelope) : Result profile1.FrameKind := do
@@ -2279,7 +2279,7 @@ def envelope.E2eEnvelope.impl.frame_kind
   | envelope.EnvelopeMode.Reply _ => ok profile1.FrameKind.Response
 
 /-- [up_wire_e2e::envelope::{up_wire_e2e::envelope::E2eEnvelope<'d>}::expected_id]:
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 133:4-138:5
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 134:4-139:5
     Visibility: public -/
 def envelope.E2eEnvelope.impl.expected_id
   (self : envelope.E2eEnvelope) : Result data_id.DataId := do
@@ -2607,7 +2607,7 @@ def profile1.E2eError.impl.to_status_code
     up_core.status.UStatusCode.impl.INVALID_ARGUMENT
 
 /-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::verify]:
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 183:4-193:5
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 184:4-194:5
     Visibility: public -/
 def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.verify
   (self : envelope.E2eEnvelope) (frame : Slice Std.U8) :
@@ -2856,7 +2856,7 @@ def profile1.ProtectedHeader.impl.as_bytes
   | some slice => ok slice
 
 /-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::header_len]:
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 143:4-145:5
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 144:4-146:5
     Visibility: public -/
 def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.header_len
   (self : envelope.E2eEnvelope) : Result Std.Usize := do
@@ -2864,7 +2864,7 @@ def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.header_len
   profile1.FrameKind.impl.header_size fk
 
 /-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::seal]:
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 152:4-181:5
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 153:4-182:5
     Visibility: public -/
 def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.seal
   (self : envelope.E2eEnvelope) (header : Slice Std.U8)
@@ -2909,14 +2909,14 @@ def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.seal
       ok (core.result.Result.Err uc, header, trailer)
 
 /-- [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}::trailer_len]:
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 148:4-150:5
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 149:4-151:5
     Visibility: public -/
 def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope.trailer_len
   (self : envelope.E2eEnvelope) : Result Std.Usize := do
   ok 0#usize
 
 /-- Trait implementation: [up_wire_e2e::envelope::{impl up_core::wire::WireEnvelope for up_wire_e2e::envelope::E2eEnvelope<'_0>}]
-    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 141:0-194:1 -/
+    Source: 'crates/up-wire-e2e/src/envelope.rs', lines 142:0-195:1 -/
 @[reducible]
 def envelope.E2eEnvelope.Insts.Up_coreWireWireEnvelope :
   up_core.wire.WireEnvelope envelope.E2eEnvelope := {

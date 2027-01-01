@@ -251,13 +251,7 @@ const fn step_ipv_future_phase(phase: u8, octet: u8) -> u8 {
                 4
             }
         }
-        2 | 3 => {
-            if is_ipv_future_tail_char(octet) {
-                3
-            } else {
-                4
-            }
-        }
+        2 | 3 if is_ipv_future_tail_char(octet) => 3,
         _ => 4,
     }
 }

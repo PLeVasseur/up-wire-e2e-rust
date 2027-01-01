@@ -5,6 +5,7 @@ version = 4
 [[package]]
 name = "up-core"
 version = "0.1.0"
+source = "git+https://github.com/PLeVasseur/up-rust?rev=49c07c4c7a7998694c76c4c627ef936f0e1fe63a#49c07c4c7a7998694c76c4c627ef936f0e1fe63a"
 
 [[package]]
 name = "up-wire-e2e"
@@ -26,7 +27,7 @@ dependencies = [
 [[package]]
 name = "up-wire-protobuf-core"
 version = "0.1.0"
-source = "git+https://github.com/PLeVasseur/up-wire-protobuf-rust?rev=7f4544eeeff284bae699d55bb6d30a1e15520c95#7f4544eeeff284bae699d55bb6d30a1e15520c95"
+source = "git+https://github.com/PLeVasseur/up-wire-protobuf-rust?rev=de6bf314953bc5cd7cfee8445304cdb075f05fe8#de6bf314953bc5cd7cfee8445304cdb075f05fe8"
 dependencies = [
  "up-core",
 ]
@@ -34,7 +35,7 @@ dependencies = [
 [[package]]
 name = "up-wire-xcdrv2"
 version = "0.1.0"
-source = "git+https://github.com/PLeVasseur/up-wire-xcdrv2-rust?rev=98532eeb2862c1458280b3d7f1f0791e6e01604a#98532eeb2862c1458280b3d7f1f0791e6e01604a"
+source = "git+https://github.com/PLeVasseur/up-wire-xcdrv2-rust?rev=15f3d78c87840a03d98e62f4150f95bc08edda84#15f3d78c87840a03d98e62f4150f95bc08edda84"
 dependencies = [
  "up-core",
 ]

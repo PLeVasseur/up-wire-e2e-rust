@@ -36,7 +36,7 @@ jobs:
     uses: PLeVasseur/up-verify-harness/.github/workflows/rust-stock.yml@092ed517a756de10c146439758690a7c5bbf8f5f
     with:
       manifest-path: "safety-core/Cargo.toml"
-      toolchain: "1.88.0"
+      toolchain: "1.100.1"
       all-features: false
       run-doc: true
       deny-config: "deny.toml"
@@ -276,7 +276,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rustup toolchain install 1.88.0 --profile minimal \
+          rustup toolchain install 1.100.1 --profile minimal \
             --component rustfmt --component clippy
 
           (
@@ -288,11 +288,11 @@ jobs:
 
           drt_manifest="repo/verification/diagnostics/drt/Cargo.toml"
           drt_bin="$(cd repo/proofs && pwd)/.lake/build/bin/up-wire-e2e-drt"
-          cargo +1.88.0 fmt --manifest-path "$drt_manifest" --check
-          cargo +1.88.0 clippy --manifest-path "$drt_manifest" --locked --all-targets -- -D warnings
+          cargo +1.100.1 fmt --manifest-path "$drt_manifest" --check
+          cargo +1.100.1 clippy --manifest-path "$drt_manifest" --locked --all-targets -- -D warnings
           UP_WIRE_E2E_DRT_BIN="$drt_bin" UP_WIRE_E2E_DRT_REQUIRE=1 \
-            cargo +1.88.0 test --manifest-path "$drt_manifest" --locked -- --nocapture
-          cargo +1.88.0 run --manifest-path "$drt_manifest" --locked -- --oracle "$drt_bin"
+            cargo +1.100.1 test --manifest-path "$drt_manifest" --locked -- --nocapture
+          cargo +1.100.1 run --manifest-path "$drt_manifest" --locked -- --oracle "$drt_bin"
 
       - name: Record mandatory disclosures
         if: always()
@@ -309,25 +309,17 @@ jobs:
       CARGO_DENY_VERSION: "0.22.3"
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: "never"
-      UP_RUST_PIN: "ae6b39d972814e67da68f1a35ed0e4fb247ec760"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: repo
           persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: "PLeVasseur/up-rust"
-          ref: "ae6b39d972814e67da68f1a35ed0e4fb247ec760"
-          path: up-rust
-          persist-credentials: false
-
-      - name: Install Rust 1.88.0 toolchain and pinned cargo-deny
+      - name: Install Rust 1.100.1 toolchain and pinned cargo-deny
         shell: bash
         run: |
           set -euo pipefail
-          rustup toolchain install 1.88.0 --profile minimal \
+          rustup toolchain install 1.100.1 --profile minimal \
             --component rustfmt --component clippy
 
           case "$(uname -m)" in
@@ -365,45 +357,23 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
           key: >-
-            wire-interop-${{ runner.os }}-${{ runner.arch }}-1.88.0-${{
+            wire-interop-${{ runner.os }}-${{ runner.arch }}-1.100.1-${{
             hashFiles('repo/verification/diagnostics/wire-interop/Cargo.lock') }}
           restore-keys: >-
-            wire-interop-${{ runner.os }}-${{ runner.arch }}-1.88.0-
+            wire-interop-${{ runner.os }}-${{ runner.arch }}-1.100.1-
 
-      - name: Run wire-interop fmt, clippy, tests, and cargo-deny
+      - name: Run unpatched wire-interop checks (metadata, pkgid, fmt, clippy, deny, tests)
         shell: bash
         run: |
           set -euo pipefail
-          actual_pin="$(git -C up-rust rev-parse HEAD)"
-          if [ "$actual_pin" != "$UP_RUST_PIN" ]; then
-            echo "::error::up-rust commit mismatch: expected $UP_RUST_PIN, got $actual_pin"
-            exit 1
-          fi
-
-          up_core_dir="$(cd up-rust/safety-core/crates/up-core && pwd)"
-          manifest="$(cd repo && pwd)/verification/diagnostics/wire-interop/Cargo.toml"
-          deny_cfg="$(cd repo && pwd)/verification/diagnostics/wire-interop/deny.toml"
-
-          tmp="$(mktemp -d)"
-          trap 'rm -rf -- "$tmp"' EXIT
-          real_cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-          mkdir -p "$real_cargo_home/git" "$real_cargo_home/registry"
-          for sub in git registry bin advisory-dbs; do
-            if [ -e "$real_cargo_home/$sub" ]; then
-              ln -s "$real_cargo_home/$sub" "$tmp/$sub"
-            fi
-          done
-          cat >"$tmp/config.toml" <<EOF
-          [patch."https://github.com/PLeVasseur/up-rust"]
-          up-core = { path = "${up_core_dir}" }
-          EOF
-
-          export CARGO_HOME="$tmp"
-          cargo +1.88.0 fmt --manifest-path "$manifest" --check
-          cargo +1.88.0 clippy --manifest-path "$manifest" --locked --all-targets -- -D warnings
-          cargo +1.88.0 test --manifest-path "$manifest" --locked -- --nocapture
-          cargo deny --manifest-path "$manifest" --config "$deny_cfg" --locked check
-          git -C repo diff --exit-code verification/diagnostics/wire-interop/Cargo.lock
+          cd repo
+          cargo +1.100.1 fmt --manifest-path verification/diagnostics/wire-interop/Cargo.toml --check
+          cargo +1.100.1 metadata --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked --format-version 1 > /dev/null
+          cargo +1.100.1 pkgid --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked -p up-core
+          cargo +1.100.1 clippy --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked --all-targets -- -D warnings
+          cargo +1.100.1 deny --manifest-path verification/diagnostics/wire-interop/Cargo.toml --config verification/diagnostics/wire-interop/deny.toml --locked check bans licenses sources
+          cargo +1.100.1 test --manifest-path verification/diagnostics/wire-interop/Cargo.toml --locked -- --nocapture
+          git diff --exit-code verification/diagnostics/wire-interop/Cargo.lock
 
       - name: Record mandatory disclosures
         if: always()
