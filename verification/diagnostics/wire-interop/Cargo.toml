@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Standalone zero-third-party-dep cross-wire interoperability diagnostic lane.
+# Proves live composition of `up-core`, `up-wire-e2e`, `up-wire-xcdrv2`, and
+# `up-wire-protobuf-core` without touching `safety-core/`.
+#
+# Unification note: `up-wire-e2e` and `up-wire-xcdrv2` pin `up-core` at
+# `f6e85c30`, `up-wire-protobuf-core` pins `up-core` at `b6f58251`, and this
+# lane pins `up-core` at `ae6b39d9`. Cargo forbids patching a git URL to the
+# same git URL (`points to the same source`), and repository boundary checks
+# forbid committed `[patch]` tables in `Cargo.toml`. Unify all three crates onto
+# a single `up-core` instance at `ae6b39d972814e67da68f1a35ed0e4fb247ec760` via
+# Cargo runtime config (`--config` or ephemeral `CARGO_HOME/config.toml`):
+#
+#   [patch."https://github.com/PLeVasseur/up-rust"]
+#   up-core = { path = "<path-to-up-rust-at-ae6b39d9>/safety-core/crates/up-core" }
+[workspace]
+
+[package]
+name = "up-wire-e2e-diag-wire-interop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+description = "Cross-wire interoperability tests composing up-core, up-wire-e2e, up-wire-xcdrv2, and up-wire-protobuf-core"
+
+[dependencies]
+up-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "ae6b39d972814e67da68f1a35ed0e4fb247ec760", default-features = false }
+up-wire-e2e = { path = "../../../safety-core/crates/up-wire-e2e" }
+up-wire-protobuf-core = { git = "https://github.com/PLeVasseur/up-wire-protobuf-rust", rev = "7f4544eeeff284bae699d55bb6d30a1e15520c95", default-features = false }
+up-wire-xcdrv2 = { git = "https://github.com/PLeVasseur/up-wire-xcdrv2-rust", rev = "98532eeb2862c1458280b3d7f1f0791e6e01604a", default-features = false }
+
+[profile.release]
+overflow-checks = true
+
+[lints.rust]
+unsafe_code = "forbid"
+dead_code = "deny"
+unreachable_pub = "deny"
+unused_must_use = "deny"
+unexpected_cfgs = "deny"
+
+[lints.clippy]
+ignore_without_reason = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+cast_lossless = "deny"
+cast_precision_loss = "deny"
+cast_ptr_alignment = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
