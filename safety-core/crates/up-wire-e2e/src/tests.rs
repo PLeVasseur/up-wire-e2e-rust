@@ -919,3 +919,353 @@ fn profile1_multi_span_rejects_invalid_overlapping_and_oob_spans() {
         Err(E2eError::Corrupt)
     );
 }
+
+struct RecordingHasher {
+    bytes: [u8; 512],
+    len: usize,
+    overflowed: bool,
+}
+
+impl RecordingHasher {
+    fn new() -> Self {
+        Self {
+            bytes: [0u8; 512],
+            len: 0,
+            overflowed: false,
+        }
+    }
+
+    fn record<T: core::hash::Hash>(value: &T) -> Self {
+        let mut hasher = Self::new();
+        value.hash(&mut hasher);
+        assert!(!hasher.overflowed, "recording hasher buffer overflowed");
+        hasher
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+impl core::hash::Hasher for RecordingHasher {
+    fn write(&mut self, data: &[u8]) {
+        let mut idx = 0usize;
+        while let Some(&octet) = data.get(idx) {
+            if let Some(slot) = self.bytes.get_mut(self.len) {
+                *slot = octet;
+                self.len = self.len.saturating_add(1);
+            } else {
+                self.overflowed = true;
+                return;
+            }
+            idx = idx.saturating_add(1);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        let mut acc: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut idx = 0usize;
+        while let Some(&octet) = self.as_bytes().get(idx) {
+            acc ^= u64::from(octet);
+            acc = acc.wrapping_mul(0x0100_0000_01b3);
+            idx = idx.saturating_add(1);
+        }
+        acc
+    }
+}
+
+fn find_absent_byte(haystack: &[u8]) -> u8 {
+    let mut candidate = 1u8;
+    loop {
+        if !haystack.contains(&candidate) {
+            return candidate;
+        }
+        assert!(candidate < u8::MAX, "expected at least one absent byte");
+        candidate = candidate.saturating_add(1);
+    }
+}
+
+#[test]
+fn verified_spans_eq_and_hash_cover_verified_state_only() {
+    use core::hash::Hasher as _;
+
+    let topic_id = DataId::new(23);
+    let client_id = DataId::new(41);
+    let other_client_id = DataId::new(42);
+    let server_id = DataId::new(59);
+    let st = stamp(42, 1000, 0x1234_5678);
+
+    // 1. Non-adjacent spans [{0, 1}, {7, 1}] with 6 unverified gap bytes between them.
+    let spans = [
+        CoveredSpan { offset: 0, len: 1 },
+        CoveredSpan { offset: 7, len: 1 },
+    ];
+    let payload_aa = [b'A', 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, b'B'];
+    let payload_55 = [b'A', 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, b'B'];
+    let sentinel_gap = [0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe];
+    let payload_sentinel = [
+        b'A',
+        sentinel_gap[0],
+        sentinel_gap[1],
+        sentinel_gap[2],
+        sentinel_gap[3],
+        sentinel_gap[4],
+        sentinel_gap[5],
+        b'B',
+    ];
+
+    let hdr =
+        E2eProfile1::protect_origin_spans(OriginKind::Topic, topic_id, st, &payload_aa, &spans)
+            .expect("protect spans");
+    let mut frame_aa = [0u8; 40];
+    let mut frame_55 = [0u8; 40];
+    let mut frame_sentinel = [0u8; 40];
+    assert_eq!(assemble(&hdr, &payload_aa, &mut frame_aa), 40);
+    assert_eq!(assemble(&hdr, &payload_55, &mut frame_55), 40);
+    assert_eq!(assemble(&hdr, &payload_sentinel, &mut frame_sentinel), 40);
+
+    let view_aa =
+        E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &[topic_id], &frame_aa, &spans)
+            .expect("verify aa");
+    let view_55 =
+        E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &[topic_id], &frame_55, &spans)
+            .expect("verify 55");
+    let view_sentinel = E2eProfile1::verify_spans(
+        FrameKind::Topic,
+        topic_id,
+        &[topic_id],
+        &frame_sentinel,
+        &spans,
+    )
+    .expect("verify sentinel");
+
+    assert_eq!(view_aa, view_55);
+    assert_eq!(view_55, view_aa);
+    assert_eq!(view_aa, view_sentinel);
+
+    let hash_aa = RecordingHasher::record(&view_aa);
+    let hash_55 = RecordingHasher::record(&view_55);
+    let hash_sentinel = RecordingHasher::record(&view_sentinel);
+    assert_eq!(hash_aa.as_bytes(), hash_55.as_bytes());
+    assert_eq!(hash_aa.as_bytes(), hash_sentinel.as_bytes());
+    assert_eq!(hash_aa.finish(), hash_55.finish());
+    assert_eq!(hash_aa.finish(), hash_sentinel.finish());
+    assert!(!hash_sentinel
+        .as_bytes()
+        .windows(sentinel_gap.len())
+        .any(|window| window == sentinel_gap));
+    assert!(!hash_aa
+        .as_bytes()
+        .windows(6)
+        .any(|window| window == [0xaa; 6]));
+    assert!(!hash_55
+        .as_bytes()
+        .windows(6)
+        .any(|window| window == [0x55; 6]));
+
+    // Fill every gap byte with an octet absent from the baseline hashed stream and prove it never
+    // appears in or alters the stream.
+    let absent = find_absent_byte(hash_aa.as_bytes());
+    let payload_absent = [b'A', absent, absent, absent, absent, absent, absent, b'B'];
+    let mut frame_absent = [0u8; 40];
+    assert_eq!(assemble(&hdr, &payload_absent, &mut frame_absent), 40);
+    let view_absent = E2eProfile1::verify_spans(
+        FrameKind::Topic,
+        topic_id,
+        &[topic_id],
+        &frame_absent,
+        &spans,
+    )
+    .expect("verify absent");
+    assert_eq!(view_aa, view_absent);
+    let hash_absent = RecordingHasher::record(&view_absent);
+    assert_eq!(hash_absent.as_bytes(), hash_aa.as_bytes());
+    assert!(!hash_absent.as_bytes().contains(&absent));
+
+    // 2. Empty span table (`spans = &[]`) over a non-empty payload: zero payload bytes hashed.
+    let empty_payload_a = [0xaa; 16];
+    let empty_payload_b = [0x55; 16];
+    let empty_hdr =
+        E2eProfile1::protect_origin_spans(OriginKind::Topic, topic_id, st, &empty_payload_a, &[])
+            .expect("protect empty spans");
+    let mut empty_frame_a = [0u8; 48];
+    let mut empty_frame_b = [0u8; 48];
+    assert_eq!(
+        assemble(&empty_hdr, &empty_payload_a, &mut empty_frame_a),
+        48
+    );
+    assert_eq!(
+        assemble(&empty_hdr, &empty_payload_b, &mut empty_frame_b),
+        48
+    );
+    let empty_view_a =
+        E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &[topic_id], &empty_frame_a, &[])
+            .expect("verify empty a");
+    let empty_view_b =
+        E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &[topic_id], &empty_frame_b, &[])
+            .expect("verify empty b");
+    assert_eq!(empty_view_a, empty_view_b);
+    let empty_hash_a = RecordingHasher::record(&empty_view_a);
+    let empty_hash_b = RecordingHasher::record(&empty_view_b);
+    assert_eq!(empty_hash_a.as_bytes(), empty_hash_b.as_bytes());
+    let empty_absent = find_absent_byte(empty_hash_a.as_bytes());
+    let empty_payload_c = [empty_absent; 16];
+    let mut empty_frame_c = [0u8; 48];
+    assert_eq!(
+        assemble(&empty_hdr, &empty_payload_c, &mut empty_frame_c),
+        48
+    );
+    let empty_view_c =
+        E2eProfile1::verify_spans(FrameKind::Topic, topic_id, &[topic_id], &empty_frame_c, &[])
+            .expect("verify empty c");
+    assert_eq!(empty_view_a, empty_view_c);
+    let empty_hash_c = RecordingHasher::record(&empty_view_c);
+    assert_eq!(empty_hash_c.as_bytes(), empty_hash_a.as_bytes());
+    assert!(!empty_hash_c.as_bytes().contains(&empty_absent));
+
+    // 3. Leading, internal, and trailing padding on RPC Response frames; also check negative
+    //    controls for covered bytes, span layout, reply_outcome, client_id, and declared extent.
+    let rsp_spans = [
+        CoveredSpan { offset: 2, len: 2 },
+        CoveredSpan { offset: 6, len: 2 },
+    ];
+    let rsp_desc = ReplyDescriptor {
+        server_id,
+        client_id,
+        sent_stamp: st,
+        outcome: ReplyOutcome::Value,
+    };
+    let rsp_body_a = [0x11, 0x22, b'O', b'K', 0x33, 0x44, b'!', b'!', 0x55, 0x66];
+    let rsp_body_b = [0xaa, 0xbb, b'O', b'K', 0xcc, 0xdd, b'!', b'!', 0xee, 0xff];
+    let rsp_hdr =
+        E2eProfile1::protect_reply_spans(&rsp_desc, &rsp_body_a, &rsp_spans).expect("protect rsp");
+    let mut rsp_frame_a = [0u8; 58];
+    let mut rsp_frame_b = [0u8; 58];
+    assert_eq!(assemble(&rsp_hdr, &rsp_body_a, &mut rsp_frame_a), 58);
+    assert_eq!(assemble(&rsp_hdr, &rsp_body_b, &mut rsp_frame_b), 58);
+    let rsp_view_a = E2eProfile1::verify_spans(
+        FrameKind::Response,
+        server_id,
+        &[server_id],
+        &rsp_frame_a,
+        &rsp_spans,
+    )
+    .expect("verify rsp a");
+    let rsp_view_b = E2eProfile1::verify_spans(
+        FrameKind::Response,
+        server_id,
+        &[server_id],
+        &rsp_frame_b,
+        &rsp_spans,
+    )
+    .expect("verify rsp b");
+    assert_eq!(rsp_view_a, rsp_view_b);
+    assert_eq!(
+        RecordingHasher::record(&rsp_view_a).as_bytes(),
+        RecordingHasher::record(&rsp_view_b).as_bytes()
+    );
+
+    // Differing verified Response client_id must compare unequal (keeps check_echo substitutable).
+    let rsp_other_client = ReplyDescriptor {
+        client_id: other_client_id,
+        ..rsp_desc
+    };
+    let rsp_hdr_c = E2eProfile1::protect_reply_spans(&rsp_other_client, &rsp_body_a, &rsp_spans)
+        .expect("protect rsp other client");
+    let mut rsp_frame_c = [0u8; 58];
+    assert_eq!(assemble(&rsp_hdr_c, &rsp_body_a, &mut rsp_frame_c), 58);
+    let rsp_view_c = E2eProfile1::verify_spans(
+        FrameKind::Response,
+        server_id,
+        &[server_id],
+        &rsp_frame_c,
+        &rsp_spans,
+    )
+    .expect("verify rsp c");
+    assert_ne!(rsp_view_a, rsp_view_c);
+
+    // Differing covered byte must compare unequal.
+    let mut payload_diff_covered = payload_aa;
+    payload_diff_covered[7] = b'C';
+    let hdr_diff_covered = E2eProfile1::protect_origin_spans(
+        OriginKind::Topic,
+        topic_id,
+        st,
+        &payload_diff_covered,
+        &spans,
+    )
+    .expect("protect diff covered");
+    let mut frame_diff_covered = [0u8; 40];
+    assert_eq!(
+        assemble(
+            &hdr_diff_covered,
+            &payload_diff_covered,
+            &mut frame_diff_covered
+        ),
+        40
+    );
+    let view_diff_covered = E2eProfile1::verify_spans(
+        FrameKind::Topic,
+        topic_id,
+        &[topic_id],
+        &frame_diff_covered,
+        &spans,
+    )
+    .expect("verify diff covered");
+    assert_ne!(view_aa, view_diff_covered);
+
+    // Differing span layout over identical bytes must compare unequal.
+    let layout_split = [
+        CoveredSpan { offset: 0, len: 1 },
+        CoveredSpan { offset: 1, len: 1 },
+    ];
+    let layout_single = [CoveredSpan { offset: 0, len: 2 }];
+    let layout_payload = b"AB";
+    let layout_hdr = E2eProfile1::protect_origin_spans(
+        OriginKind::Topic,
+        topic_id,
+        st,
+        layout_payload,
+        &layout_single,
+    )
+    .expect("protect layout");
+    let mut layout_frame = [0u8; 34];
+    assert_eq!(assemble(&layout_hdr, layout_payload, &mut layout_frame), 34);
+    let view_split = E2eProfile1::verify_spans(
+        FrameKind::Topic,
+        topic_id,
+        &[topic_id],
+        &layout_frame,
+        &layout_split,
+    )
+    .expect("verify split");
+    let view_single = E2eProfile1::verify_spans(
+        FrameKind::Topic,
+        topic_id,
+        &[topic_id],
+        &layout_frame,
+        &layout_single,
+    )
+    .expect("verify single");
+    assert_ne!(view_split, view_single);
+
+    // Differing declared outer extent with identical spans and covered bytes must compare unequal.
+    let payload_longer = [b'A', 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, b'B', 0x00, 0x00];
+    let hdr_longer =
+        E2eProfile1::protect_origin_spans(OriginKind::Topic, topic_id, st, &payload_longer, &spans)
+            .expect("protect longer");
+    let mut frame_longer = [0u8; 42];
+    assert_eq!(
+        assemble(&hdr_longer, &payload_longer, &mut frame_longer),
+        42
+    );
+    let view_longer = E2eProfile1::verify_spans(
+        FrameKind::Topic,
+        topic_id,
+        &[topic_id],
+        &frame_longer,
+        &spans,
+    )
+    .expect("verify longer");
+    assert_ne!(view_aa, view_longer);
+}

@@ -355,7 +355,7 @@ pub struct CoveredSpan {
 /// ```
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(PartialEq, Eq, Hash))]
+// Manual `PartialEq`, `Eq`, and `Hash` impls below inspect verified state only.
 pub struct VerifiedSpans<'a, 's> {
     frame_octets: &'a [u8],
     covered_spans: &'s [CoveredSpan],
@@ -1066,6 +1066,59 @@ impl core::fmt::Debug for VerifiedSpans<'_, '_> {
             .field("span_count", &self.covered_spans.len())
             .field("frame_len", &self.frame_octets.len())
             .finish()
+    }
+}
+
+#[cfg(not(charon))]
+impl VerifiedSpans<'_, '_> {
+    #[inline]
+    fn verified_header(&self) -> &[u8] {
+        match self.frame_octets.get(..self.header_kind.header_size()) {
+            Some(header) => header,
+            None => &[],
+        }
+    }
+}
+
+// Compare and hash verified state only (header layout, verified wire header octets,
+// declared span layout, and each verified span octet slice); unverified gap octets
+// outside `covered_spans` are never read or passed to a `Hasher`.
+#[cfg(not(charon))]
+impl core::cmp::PartialEq for VerifiedSpans<'_, '_> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        if self.header_kind != other.header_kind
+            || self.verified_header() != other.verified_header()
+            || self.covered_spans != other.covered_spans
+        {
+            return false;
+        }
+        let mut idx: usize = 0;
+        while idx < self.span_count() {
+            if self.span(idx) != other.span(idx) {
+                return false;
+            }
+            idx = idx.saturating_add(1);
+        }
+        true
+    }
+}
+
+#[cfg(not(charon))]
+impl core::cmp::Eq for VerifiedSpans<'_, '_> {}
+
+#[cfg(not(charon))]
+impl core::hash::Hash for VerifiedSpans<'_, '_> {
+    #[inline]
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        core::hash::Hash::hash(&self.header_kind, state);
+        core::hash::Hash::hash(self.verified_header(), state);
+        core::hash::Hash::hash(self.covered_spans, state);
+        let mut idx: usize = 0;
+        while idx < self.span_count() {
+            core::hash::Hash::hash(&self.span(idx), state);
+            idx = idx.saturating_add(1);
+        }
     }
 }
 

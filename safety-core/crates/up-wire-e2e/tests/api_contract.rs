@@ -419,6 +419,89 @@ fn debug_does_not_reveal_the_payload() -> TestResult {
     Ok(())
 }
 
+/// `VerifiedSpans` equality and hashing depend only on verified header, span
+/// layout, and covered span octets; unverified gap bytes are never compared or
+/// fed to a `Hasher`.
+#[test]
+fn verified_spans_eq_and_hash_ignore_unverified_gaps() -> TestResult {
+    use core::hash::Hasher;
+
+    #[derive(Default)]
+    struct ByteRecorder(Vec<u8>);
+
+    impl Hasher for ByteRecorder {
+        fn write(&mut self, data: &[u8]) {
+            self.0.extend_from_slice(data);
+        }
+
+        fn finish(&self) -> u64 {
+            0
+        }
+    }
+
+    let record = |view: &VerifiedSpans<'_, '_>| {
+        let mut recorder = ByteRecorder::default();
+        view.hash(&mut recorder);
+        recorder.0
+    };
+
+    let spans = [
+        CoveredSpan { offset: 0, len: 1 },
+        CoveredSpan { offset: 7, len: 1 },
+    ];
+    let st = stamp(42, 1)?;
+    let gap_a = [0xaa; 6];
+    let gap_b = [0x55; 6];
+    let gap_sentinel = [0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe];
+    let payload_a = [b'A', 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, b'B'];
+    let payload_b = [b'A', 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, b'B'];
+    let payload_s = [
+        b'A',
+        gap_sentinel[0],
+        gap_sentinel[1],
+        gap_sentinel[2],
+        gap_sentinel[3],
+        gap_sentinel[4],
+        gap_sentinel[5],
+        b'B',
+    ];
+    let header = E2eProfile1::protect_origin_spans(OriginKind::Topic, ID, st, &payload_a, &spans)?;
+    let frame_a = [header.as_bytes(), &payload_a].concat();
+    let frame_b = [header.as_bytes(), &payload_b].concat();
+    let frame_s = [header.as_bytes(), &payload_s].concat();
+
+    let view_a = E2eProfile1::verify_spans(FrameKind::Topic, ID, &[ID], &frame_a, &spans)?;
+    let view_b = E2eProfile1::verify_spans(FrameKind::Topic, ID, &[ID], &frame_b, &spans)?;
+    let view_s = E2eProfile1::verify_spans(FrameKind::Topic, ID, &[ID], &frame_s, &spans)?;
+    assert_eq!(view_a, view_b);
+    assert_eq!(view_a, view_s);
+
+    let stream_a = record(&view_a);
+    let stream_b = record(&view_b);
+    let stream_s = record(&view_s);
+    assert_eq!(stream_a, stream_b);
+    assert_eq!(stream_a, stream_s);
+    assert!(!stream_a.windows(gap_a.len()).any(|w| w == gap_a));
+    assert!(!stream_b.windows(gap_b.len()).any(|w| w == gap_b));
+    assert!(!stream_s
+        .windows(gap_sentinel.len())
+        .any(|w| w == gap_sentinel));
+
+    // Empty span table over a non-empty payload must ignore every payload byte.
+    let empty_hdr = E2eProfile1::protect_origin_spans(OriginKind::Topic, ID, st, &[0xaa; 16], &[])?;
+    let empty_a = [empty_hdr.as_bytes(), &[0xaa; 16]].concat();
+    let empty_b = [empty_hdr.as_bytes(), &[0x55; 16]].concat();
+    let empty_view_a = E2eProfile1::verify_spans(FrameKind::Topic, ID, &[ID], &empty_a, &[])?;
+    let empty_view_b = E2eProfile1::verify_spans(FrameKind::Topic, ID, &[ID], &empty_b, &[])?;
+    assert_eq!(empty_view_a, empty_view_b);
+    let empty_stream_a = record(&empty_view_a);
+    let empty_stream_b = record(&empty_view_b);
+    assert_eq!(empty_stream_a, empty_stream_b);
+    assert!(!empty_stream_a.windows(6).any(|w| w == gap_a));
+    assert!(!empty_stream_b.windows(6).any(|w| w == gap_b));
+    Ok(())
+}
+
 /// Every legal row round-trips, and each illegal field is named.
 #[test]
 fn reply_rows_round_trip() {
