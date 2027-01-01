@@ -17,9 +17,9 @@ No qualified toolchain build, ECU silicon, or safety case exists yet.
 | Path | Contents |
 |---|---|
 | `safety-core/` | Cargo workspace with `up-wire-e2e`: Rust Edition 2021, MSRV 1.88.0 (`rust-toolchain.toml`), `#![no_std]`, `#![forbid(unsafe_code)]`, `dead_code`/`unreachable_pub`/`clippy::cast_*` denied, its own `Cargo.lock`. Its only dependency is `up-core`, pinned to a full `up-rust` commit. |
-| `proofs/` | Lean 4 (`v4.36.0`) refinement proofs of the stock Charon/Aeneas extraction (`UpWireE2e`) against live pinned `up-spec-lean4` `v0.12.0` (`proofs/SPEC_PIN.json`), with `autoImplicit = false` and `relaxedAutoImplicit = false`. |
-| `verification/elf/` | Bare-metal `probe.rs` and `smoke.rs` entrypoints audited by `up-elf-check` across all 5 embedded targets under a `4096 B` stack budget (`QEMU_EMULATED_ONLY`). |
-| `.github/workflows/ci.yml` | Stock Rust + 5-ISA ELF/QEMU CI via `up-verify-harness/rust-stock.yml` and Lean proof verification (`lake --no-cache --wfail build`, `up-lean-check`, `nanoda_bin`, `lake check --paranoid`). |
+| `proofs/` | Lean 4 (`v4.36.0`) refinement proofs of the stock Charon/Aeneas extraction (`UpWireE2e`) against live pinned `up-spec-lean4` `v0.12.1` (`proofs/SPEC_PIN.json`), with `autoImplicit = false` and `relaxedAutoImplicit = false`, plus the standalone `up-wire-e2e-drt` Lean 4 DRT oracle (`proofs/drt/Drt.lean`, outside `UpWireE2eCoreAllProofs` and `defaultTargets`). |
+| `verification/` | Bare-metal `probe.rs` and `smoke.rs` entrypoints (`verification/elf/`) audited by `up-elf-check` across all 5 embedded targets under a `4096 B` stack budget (`QEMU_EMULATED_ONLY`), and the standalone zero-third-party-dep Rust-vs-Lean DRT diagnostic lane (`verification/diagnostics/drt/`). |
+| `.github/workflows/ci.yml` | Stock Rust + 5-ISA ELF/QEMU CI via `up-verify-harness/rust-stock.yml`, Lean proof verification (`lake --no-cache --wfail build`, `up-lean-check`, `nanoda_bin`, `lake check --paranoid`), and live Rust-vs-Lean DRT cross-checking. |
 
 ## Use
 
@@ -41,7 +41,10 @@ CI runs stock tools only:
   `up-elf-check` (`thumbv7em`, `riscv32imac`, `aarch64`, `armv7r`, `armv8r`) with `4096 B` stack
   budget and QEMU smoke execution (`QEMU_EMULATED_ONLY`).
 * **Lean (`lean` job):** verifies `proofs/SPEC_PIN.json` against the checked-out `up-spec-lean4`
-  `v0.12.0` commit, builds `UpWireE2eCoreAllProofs` and `UpWireE2eCore.Witness` with
+  `v0.12.1` commit, builds `UpWireE2eCoreAllProofs` and `UpWireE2eCore.Witness` with
   `lake --no-cache --wfail build`, audits proof coverage and soundness with `up-lean-check proofs`,
-  replays all exported roots in `nanoda_bin` (`unpermitted_axiom_hard_error: true`), and runs
-  `lake check --from-export ... --paranoid`.
+  replays all exported roots in `nanoda_bin` (`unpermitted_axiom_hard_error: true`), runs
+  `lake check --from-export ... --paranoid`, and builds/executes the standalone Rust-vs-Lean DRT
+  oracle (`lake --no-cache --wfail build up-wire-e2e-drt` +
+  `UP_WIRE_E2E_DRT_REQUIRE=1 cargo +1.88.0 test --manifest-path verification/diagnostics/drt/Cargo.toml --locked`,
+  660 deterministic vectors plus comparator and live-oracle negative controls).

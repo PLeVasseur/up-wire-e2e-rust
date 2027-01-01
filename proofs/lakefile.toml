@@ -10,7 +10,7 @@ relaxedAutoImplicit = false
 [[require]]
 name = "up-spec-lean4"
 git = "https://github.com/PLeVasseur/up-spec-lean4"
-rev = "6cf520378b293f505533ab382689bcccaa2a30d8"
+rev = "ef16835a8a83b422f54e35fefe436079d826e693"
 
 [[require]]
 name = "aeneas"
@@ -26,3 +26,8 @@ globs = ["UpWireE2eCore.+"]
 
 [[lean_lib]]
 name = "UpWireE2eCoreAllProofs"
+
+[[lean_exe]]
+name = "up-wire-e2e-drt"
+srcDir = "drt"
+root = "Drt"

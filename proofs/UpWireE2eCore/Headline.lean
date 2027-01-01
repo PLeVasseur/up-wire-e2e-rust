@@ -8,9 +8,9 @@ import UpWireE2eCore.Envelope
 
 Covers every public function, `WireEnvelope` trait method, and derived `Clone` implementation
 extracted from `up-wire-e2e`. Under their stated hypotheses these theorems show total, panic-free
-execution in the extracted model and relate the result to the pinned `v0.12.0`
+execution in the extracted model and relate the result to the pinned `v0.12.1`
 `UPProtocol.Spec.{Prelude,Safety.Checksum,Wires.{Profile,Identity,Window}}`
-(`6cf520378b293f505533ab382689bcccaa2a30d8`).
+(`ef16835a8a83b422f54e35fefe436079d826e693`).
 
 * `Err` branches are exact: each names the spec's own fault, or a cause that holds of the input
   (`BuildCause`, `DomainCause`, `EndpointCause`, `EchoCause`).
