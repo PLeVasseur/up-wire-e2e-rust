@@ -33,7 +33,7 @@ env:
 
 jobs:
   rust:
-    uses: PLeVasseur/up-verify-harness/.github/workflows/rust-stock.yml@ad770347f787d953c022ef660fbef0dfca4170c2
+    uses: PLeVasseur/up-verify-harness/.github/workflows/rust-stock.yml@092ed517a756de10c146439758690a7c5bbf8f5f
     with:
       manifest-path: "safety-core/Cargo.toml"
       toolchain: "1.88.0"
@@ -48,7 +48,7 @@ jobs:
       elf-qemu: true
       elf-stack-budget: "4096"
       tools-repo: "PLeVasseur/up-verify-harness"
-      tools-ref: "ad770347f787d953c022ef660fbef0dfca4170c2"
+      tools-ref: "092ed517a756de10c146439758690a7c5bbf8f5f"
 
   lean:
     if: github.event_name != 'pull_request_target'
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: "PLeVasseur/up-verify-harness"
-          ref: "ad770347f787d953c022ef660fbef0dfca4170c2"
+          ref: "092ed517a756de10c146439758690a7c5bbf8f5f"
           path: tools
           persist-credentials: false
 
