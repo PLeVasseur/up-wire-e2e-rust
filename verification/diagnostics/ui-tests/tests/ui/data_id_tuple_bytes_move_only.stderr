@@ -1,0 +1,39 @@
+error[E0599]: no method named `clone` found for struct `DataIdTupleBytes` in the current scope
+  --> tests/ui/data_id_tuple_bytes_move_only.rs:14:22
+   |
+14 |     let _dup = bytes.clone();
+   |                      ^^^^^ method not found in `DataIdTupleBytes`
+
+error[E0277]: the trait bound `DataIdTupleBytes: Clone` is not satisfied
+  --> tests/ui/data_id_tuple_bytes_move_only.rs:18:20
+   |
+18 |     assert_clone::<DataIdTupleBytes>();
+   |                    ^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `DataIdTupleBytes`
+   |
+note: required by a bound in `assert_clone`
+  --> tests/ui/data_id_tuple_bytes_move_only.rs:4:20
+   |
+ 4 | fn assert_clone<T: Clone>() {}
+   |                    ^^^^^ required by this bound in `assert_clone`
+
+error[E0277]: the trait bound `DataIdTupleBytes: Copy` is not satisfied
+  --> tests/ui/data_id_tuple_bytes_move_only.rs:19:19
+   |
+19 |     assert_copy::<DataIdTupleBytes>();
+   |                   ^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `DataIdTupleBytes`
+   |
+note: required by a bound in `assert_copy`
+  --> tests/ui/data_id_tuple_bytes_move_only.rs:5:19
+   |
+ 5 | fn assert_copy<T: Copy>() {}
+   |                   ^^^^ required by this bound in `assert_copy`
+
+error[E0382]: use of moved value: `bytes`
+ --> tests/ui/data_id_tuple_bytes_move_only.rs:9:18
+  |
+7 | fn use_after_move(bytes: DataIdTupleBytes) {
+  |                   ----- move occurs because `bytes` has type `DataIdTupleBytes`, which does not implement the `Copy` trait
+8 |     let moved = bytes;
+  |                 ----- value moved here
+9 |     let _again = bytes;
+  |                  ^^^^^ value used here after move

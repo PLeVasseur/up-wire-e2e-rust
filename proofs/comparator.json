@@ -1,0 +1,42 @@
+{
+  "challenge_module": "UpWireE2eContract",
+  "solution_module": "UpWireE2eCoreAllProofs",
+  "theorem_names": [
+    "UpWireE2eContract.crc64xz_compute_refines",
+    "UpWireE2eContract.crc64xz_compute_pair_refines",
+    "UpWireE2eContract.crc64block_seal_refines",
+    "UpWireE2eContract.crc64block_verify_refines",
+    "UpWireE2eContract.sha256_refines",
+    "UpWireE2eContract.canonical_endpoint_encode_bytes_refines",
+    "UpWireE2eContract.data_id_from_digest_refines",
+    "UpWireE2eContract.data_id_derive_publish_refines",
+    "UpWireE2eContract.data_id_derive_request_refines",
+    "UpWireE2eContract.data_id_derive_response_refines",
+    "UpWireE2eContract.data_id_derive_notification_refines",
+    "UpWireE2eContract.data_id_derive_from_wire_tag_refines",
+    "UpWireE2eContract.data_id_tuple_from_wire_tag_refines",
+    "UpWireE2eContract.data_id_tuple_derive_id_refines",
+    "UpWireE2eContract.e2e_profile1_check_integrity_refines",
+    "UpWireE2eContract.e2e_profile1_classify_id_refines",
+    "UpWireE2eContract.e2e_profile1_verify_serialized_refines",
+    "UpWireE2eContract.e2e_profile1_protect_origin_refines",
+    "UpWireE2eContract.e2e_profile1_protect_reply_refines",
+    "UpWireE2eContract.verified_payload_payload_refines",
+    "UpWireE2eContract.verified_payload_check_echo_refines",
+    "UpWireE2eContract.response_fields_decode_refines",
+    "UpWireE2eContract.replay_window_start_refines",
+    "UpWireE2eContract.replay_window_judge_refines",
+    "UpWireE2eContract.replay_window_admit_refines",
+    "UpWireE2eContract.replay_window_apply_history_refines",
+    "UpWireE2eContract.e2e_envelope_wire_header_len_refines",
+    "UpWireE2eContract.e2e_envelope_wire_trailer_len_refines",
+    "UpWireE2eContract.e2e_envelope_wire_seal_refines",
+    "UpWireE2eContract.e2e_envelope_wire_verify_refines"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

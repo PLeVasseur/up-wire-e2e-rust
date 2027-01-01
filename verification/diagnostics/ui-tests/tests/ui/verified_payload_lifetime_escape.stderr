@@ -1,0 +1,17 @@
+error[E0515]: cannot return value referencing local variable `frame`
+  --> tests/ui/verified_payload_lifetime_escape.rs:11:5
+   |
+11 |     E2eProfile1::verify_serialized(FrameKind::Topic, id, &declared, &frame).unwrap()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^------^^^^^^^^^^
+   |     |                                                               |
+   |     |                                                               `frame` is borrowed here
+   |     returns a value referencing data owned by the current function
+
+error[E0515]: cannot return value referencing local variable `frame`
+  --> tests/ui/verified_payload_lifetime_escape.rs:24:5
+   |
+24 |     window.admit(slot, &frame).unwrap()
+   |     ^^^^^^^^^^^^^^^^^^^------^^^^^^^^^^
+   |     |                  |
+   |     |                  `frame` is borrowed here
+   |     returns a value referencing data owned by the current function

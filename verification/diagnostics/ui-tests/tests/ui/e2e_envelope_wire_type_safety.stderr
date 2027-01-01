@@ -1,0 +1,94 @@
+error[E0308]: mismatched types
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:78:41
+   |
+78 |     let _bad_reply = E2eEnvelope::reply(OriginKind::Topic, &declared);
+   |                      ------------------ ^^^^^^^^^^^^^^^^^ expected `ReplyDescriptor`, found `OriginKind`
+   |                      |
+   |                      arguments to this function are incorrect
+   |
+note: associated function defined here
+  --> $UP_WIRE_E2E/src/envelope.rs
+   |
+   |     pub const fn reply(reply: ReplyDescriptor, declared: &'d [DataId]) -> Self {
+   |                  ^^^^^
+
+error[E0599]: no method named `verify` found for struct `E2eProfile1` in the current scope
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:85:25
+   |
+85 |     let _ = E2eProfile1.verify(&buf);
+   |                         ^^^^^^ method not found in `E2eProfile1`
+
+error[E0308]: mismatched types
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:86:38
+   |
+86 |     let _ = seal_with_envelope(&env, &hdr, b"hi", &mut trl);
+   |             ------------------       ^^^^ types differ in mutability
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected mutable reference `&mut [u8]`
+                      found reference `&[u8; 32]`
+note: function defined here
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:48:4
+   |
+48 | fn seal_with_envelope<E: WireEnvelope>(
+   |    ^^^^^^^^^^^^^^^^^^
+49 |     envelope: &E,
+50 |     header: &mut [u8],
+   |     -----------------
+
+error[E0308]: mismatched types
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:87:51
+   |
+87 |     let _ = encode_with_envelope(&U32Codec, &env, &42u64, &mut buf);
+   |             --------------------                  ^^^^^^ expected `&u32`, found `&u64`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected reference `&u32`
+              found reference `&u64`
+note: function defined here
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:30:4
+   |
+30 | fn encode_with_envelope<C: WireCodec, E: WireEnvelope>(
+   |    ^^^^^^^^^^^^^^^^^^^^
+...
+33 |     msg: &C::Message,
+   |     ----------------
+
+error[E0308]: mismatched types
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:88:57
+   |
+88 |     let _ = decode_with_envelope(&U32Codec, &env, &buf, &mut out_u64);
+   |             --------------------                        ^^^^^^^^^^^^ expected `&mut u32`, found `&mut u64`
+   |             |
+   |             arguments to this function are incorrect
+   |
+   = note: expected mutable reference `&mut u32`
+              found mutable reference `&mut u64`
+note: function defined here
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:39:4
+   |
+39 | fn decode_with_envelope<C: WireCodec, E: WireEnvelope>(
+   |    ^^^^^^^^^^^^^^^^^^^^
+...
+43 |     out: &mut C::Message,
+   |     --------------------
+
+error[E0515]: cannot return value referencing local variable `declared`
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:59:5
+   |
+59 |     E2eEnvelope::origin(OriginKind::Topic, DataId::new(1), &declared, stamp)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^---------^^^^^^^^
+   |     |                                                      |
+   |     |                                                      `declared` is borrowed here
+   |     returns a value referencing data owned by the current function
+
+error[E0515]: cannot return value referencing local variable `frame`
+  --> tests/ui/e2e_envelope_wire_type_safety.rs:64:5
+   |
+64 |     env.verify(&frame).unwrap()
+   |     ^^^^^^^^^^^------^^^^^^^^^^
+   |     |          |
+   |     |          `frame` is borrowed here
+   |     returns a value referencing data owned by the current function

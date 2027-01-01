@@ -1,0 +1,60 @@
+error[E0308]: mismatched types
+ --> tests/ui/typed_stamp_and_origin_safety.rs:9:52
+  |
+9 |     let _bad_incarnation = Incarnation::from_start(counter, 0);
+  |                            ----------------------- ^^^^^^^ expected `StartMillis`, found `SequenceCounter`
+  |                            |
+  |                            arguments to this function are incorrect
+  |
+note: associated function defined here
+ --> $UP_WIRE_E2E/src/stamp.rs
+  |
+  |     pub const fn from_start(start: StartMillis, entropy: u32) -> Self {
+  |                  ^^^^^^^^^^
+
+error[E0308]: arguments to this function are incorrect
+  --> tests/ui/typed_stamp_and_origin_safety.rs:13:25
+   |
+13 |     let _swapped_args = E2eProfile1::protect_origin(OriginKind::Topic, stamp, id, b"");
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^                    -----  -- expected `SequenceStamp`, found `DataId`
+   |                                                                        |
+   |                                                                        expected `DataId`, found `SequenceStamp`
+   |
+note: associated function defined here
+  --> $UP_WIRE_E2E/src/profile1.rs
+   |
+   |     pub fn protect_origin(
+   |            ^^^^^^^^^^^^^^
+help: swap these arguments
+   |
+13 -     let _swapped_args = E2eProfile1::protect_origin(OriginKind::Topic, stamp, id, b"");
+13 +     let _swapped_args = E2eProfile1::protect_origin(OriginKind::Topic, id, stamp, b"");
+   |
+
+error[E0308]: mismatched types
+  --> tests/ui/typed_stamp_and_origin_safety.rs:14:59
+   |
+14 |     let _response_as_origin = E2eProfile1::protect_origin(FrameKind::Response, id, stamp, b"");
+   |                               --------------------------- ^^^^^^^^^^^^^^^^^^^ expected `OriginKind`, found `FrameKind`
+   |                               |
+   |                               arguments to this function are incorrect
+   |
+note: associated function defined here
+  --> $UP_WIRE_E2E/src/profile1.rs
+   |
+   |     pub fn protect_origin(
+   |            ^^^^^^^^^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/ui/typed_stamp_and_origin_safety.rs:16:52
+   |
+16 |     let _response_env_origin = E2eEnvelope::origin(FrameKind::Response, id, &declared, stamp);
+   |                                ------------------- ^^^^^^^^^^^^^^^^^^^ expected `OriginKind`, found `FrameKind`
+   |                                |
+   |                                arguments to this function are incorrect
+   |
+note: associated function defined here
+  --> $UP_WIRE_E2E/src/envelope.rs
+   |
+   |     pub const fn origin(
+   |                  ^^^^^^

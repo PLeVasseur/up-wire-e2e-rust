@@ -801,12 +801,11 @@ fn eval_dataid_case(id: String, p: &DataIdParams) -> Result<DrtCase, String> {
                 return Err(format!("{id}: response typed constructor diverged"));
             }
         }
-        (4, Some(s)) => {
+        (4, Some(s))
             if DataIdTuple::for_notification(src_ep, p.route_res, s) != tuple_res
-                || DataId::derive_notification(src_ep, p.route_res, s) != derive_res
-            {
-                return Err(format!("{id}: notification typed constructor diverged"));
-            }
+                || DataId::derive_notification(src_ep, p.route_res, s) != derive_res =>
+        {
+            return Err(format!("{id}: notification typed constructor diverged"));
         }
         _ => {}
     }

@@ -1,0 +1,17 @@
+error[E0616]: field `epoch_floor` of struct `ReplayWindow` is private
+ --> tests/ui/replay_window_private_fields.rs:5:12
+  |
+5 |     window.epoch_floor ^ window.high_water ^ window.arrival_mask
+  |            ^^^^^^^^^^^ private field
+
+error[E0616]: field `high_water` of struct `ReplayWindow` is private
+ --> tests/ui/replay_window_private_fields.rs:5:33
+  |
+5 |     window.epoch_floor ^ window.high_water ^ window.arrival_mask
+  |                                 ^^^^^^^^^^ private field
+
+error[E0616]: field `arrival_mask` of struct `ReplayWindow` is private
+ --> tests/ui/replay_window_private_fields.rs:5:53
+  |
+5 |     window.epoch_floor ^ window.high_water ^ window.arrival_mask
+  |                                                     ^^^^^^^^^^^^ private field
