@@ -269,6 +269,102 @@ fn data_id_tuple_derivation_and_domains() {
 }
 
 #[test]
+fn data_id_rejects_malformed_ipv6_separator() {
+    let valid_ipv6 = *b"[2001:0db8:0000:0000:0000:0000:0000:0001]";
+    let base = CanonicalEndpoint {
+        authority: &valid_ipv6,
+        type_id: 0x1234,
+        instance_id: 1,
+        major_version: 2,
+        resource_id: 0x8001,
+    };
+    assert!(base.encode_bytes().is_ok());
+    assert!(DataIdTuple::for_publish(base, 0x8001).is_ok());
+
+    // Expanded canonical IPv6 inside brackets has 7 colon separators at indices
+    // 5, 10, 15, 20, 25, 30, and 35 of the bracketed 41-octet literal.
+    for sep_idx in [5usize, 10, 15, 20, 25, 30, 35] {
+        for bad_sep in *b"-.0a; " {
+            let mut malformed = valid_ipv6;
+            if let Some(slot) = malformed.get_mut(sep_idx) {
+                *slot = bad_sep;
+            }
+            let ep = CanonicalEndpoint {
+                authority: &malformed,
+                ..base
+            };
+            assert_eq!(ep.encode_bytes(), Err(EndpointError::InvalidAuthority));
+            assert_eq!(
+                DataIdTuple::for_publish(ep, 0x8001),
+                Err(DataIdError::Source(EndpointError::InvalidAuthority))
+            );
+        }
+    }
+
+    let all_dashes = CanonicalEndpoint {
+        authority: b"[2001-0db8-0000-0000-0000-0000-0000-0001]",
+        ..base
+    };
+    assert_eq!(
+        all_dashes.encode_bytes(),
+        Err(EndpointError::InvalidAuthority)
+    );
+    assert_eq!(
+        DataIdTuple::for_publish(all_dashes, 0x8001),
+        Err(DataIdError::Source(EndpointError::InvalidAuthority))
+    );
+}
+
+#[test]
+fn data_id_rejects_invalid_ipvfuture_version() {
+    let base = CanonicalEndpoint {
+        authority: b"",
+        type_id: 0x1234,
+        instance_id: 1,
+        major_version: 2,
+        resource_id: 0x8001,
+    };
+
+    // Positive controls: single- and multi-digit lowercase hexadecimal versions.
+    for valid in [&b"[v0.a]"[..], b"[v1.abc:123]", b"[vf0a9.tail-1_2~3:4]"] {
+        let ep = CanonicalEndpoint {
+            authority: valid,
+            ..base
+        };
+        assert!(ep.encode_bytes().is_ok());
+        assert!(DataIdTuple::for_publish(ep, 0x8001).is_ok());
+    }
+
+    // Invalid version octets after the first lowercase hex digit, invalid first
+    // version octets, and literals missing the '.' separator.
+    for invalid in [
+        &b"[v1g.abc]"[..],
+        b"[v1A.abc]",
+        b"[v1F.abc]",
+        b"[v1-.abc]",
+        b"[v1:.abc]",
+        b"[v1z0.abc]",
+        b"[v01g.abc]",
+        b"[v1 .abc]",
+        b"[vg.abc]",
+        b"[vA.abc]",
+        b"[v-.abc]",
+        b"[v1abc]",
+        b"[v10]",
+    ] {
+        let ep = CanonicalEndpoint {
+            authority: invalid,
+            ..base
+        };
+        assert_eq!(ep.encode_bytes(), Err(EndpointError::InvalidAuthority));
+        assert_eq!(
+            DataIdTuple::for_publish(ep, 0x8001),
+            Err(DataIdError::Source(EndpointError::InvalidAuthority))
+        );
+    }
+}
+
+#[test]
 fn replay_window_rw1_rules_and_monotonicity() {
     let start = || ReplayWindow::start(counter(10));
     let mut w = start();
