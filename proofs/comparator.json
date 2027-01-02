@@ -35,7 +35,8 @@
     "UpWireE2eContract.e2e_envelope_wire_header_len_refines",
     "UpWireE2eContract.e2e_envelope_wire_trailer_len_refines",
     "UpWireE2eContract.e2e_envelope_wire_seal_refines",
-    "UpWireE2eContract.e2e_envelope_wire_verify_refines"
+    "UpWireE2eContract.e2e_envelope_wire_verify_refines",
+    "UpWireE2eContract.nonexistent_planted_root_for_panic_check"
   ],
   "definition_names": [],
   "permitted_axioms": [
