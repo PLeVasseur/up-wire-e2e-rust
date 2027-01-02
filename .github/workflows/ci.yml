@@ -22,6 +22,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Pinned nanoda_bin 0.4.33 for upstream checker fixes (memory, stack, and soundness);
+  # stack_size_bytes provides replay headroom.
+  NANODA_REPO: "ammkrn/nanoda_lib"
+  NANODA_REF: "7aa17cf6d5aca6a298db935f5a317076db2d1e25"
   LAKE_NO_CACHE: "1"
   LAKE_ARTIFACT_CACHE: "false"
   LAKE_RESTORE_ARTIFACTS: "false"
@@ -33,10 +37,11 @@ env:
 
 jobs:
   rust:
-    uses: PLeVasseur/up-verify-harness/.github/workflows/rust-stock.yml@092ed517a756de10c146439758690a7c5bbf8f5f
+    uses: PLeVasseur/up-verify-harness/.github/workflows/rust-stock.yml@928187292f01803129c4ef2b6c68793f95058568
     with:
       manifest-path: "safety-core/Cargo.toml"
       toolchain: "1.100.1"
+      msrv-toolchain: "1.89.0"
       all-features: false
       run-doc: true
       deny-config: "deny.toml"
@@ -48,7 +53,7 @@ jobs:
       elf-qemu: true
       elf-stack-budget: "4096"
       tools-repo: "PLeVasseur/up-verify-harness"
-      tools-ref: "092ed517a756de10c146439758690a7c5bbf8f5f"
+      tools-ref: "928187292f01803129c4ef2b6c68793f95058568"
 
   lean:
     if: github.event_name != 'pull_request_target'
@@ -63,7 +68,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: "PLeVasseur/up-verify-harness"
-          ref: "092ed517a756de10c146439758690a7c5bbf8f5f"
+          ref: "928187292f01803129c4ef2b6c68793f95058568"
           path: tools
           persist-credentials: false
 
@@ -80,6 +85,12 @@ jobs:
             hashFiles('repo/proofs/lean-toolchain', 'repo/proofs/lakefile.toml',
             'repo/proofs/lake-manifest.json', 'repo/proofs/SPEC_PIN.json',
             'tools/UpLeanCheck/lean-toolchain') }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/nanoda-0.4.33
+          key: >-
+            nanoda-0.4.33-${{ runner.os }}-${{ runner.arch }}-rustc-1.100.1-${{ env.NANODA_REF }}
 
       - name: Install elan, Lean toolchains, and pinned Aeneas backend
         shell: bash
@@ -132,6 +143,32 @@ jobs:
             printf '%s  %s\n' "$asha" "$tmp/aeneas.tgz" | sha256sum -c --strict -
             tar -xzf "$tmp/aeneas.tgz" -C aeneas --no-same-owner --no-same-permissions
           fi
+
+      - name: Build pinned nanoda_bin 0.4.33
+        shell: bash
+        run: |
+          set -euo pipefail
+          nanoda_dir="$HOME/.local/share/nanoda-0.4.33"
+          nanoda_bin="${nanoda_dir}/nanoda_bin"
+          if [ ! -x "$nanoda_bin" ]; then
+            tmp="$(mktemp -d)"
+            trap 'rm -rf -- "$tmp"' EXIT
+            git -C "$tmp" init -q
+            git -C "$tmp" fetch --depth 1 "https://github.com/${NANODA_REPO}.git" "$NANODA_REF"
+            git -C "$tmp" checkout --quiet --detach FETCH_HEAD
+            installed_tc="$(rustup toolchain list)"
+            if ! grep -Eq '^1\.100\.1([ -]|$)' <<<"$installed_tc"; then
+              rustup toolchain install 1.100.1 --profile minimal
+            fi
+            mkdir -p "$nanoda_dir"
+            cargo +1.100.1 build --release --locked --bin nanoda_bin \
+              --manifest-path "$tmp/Cargo.toml"
+            install -m 0755 "$tmp/target/release/nanoda_bin" "$nanoda_bin"
+          fi
+          test -x "$nanoda_bin"
+          # Banner check is smoke only; the exact 40-char NANODA_REF SHA and cache key bind the revision.
+          nanoda_help="$("$nanoda_bin" --help)"
+          grep -Fq "nanoda_bin 0.4.33" <<<"$nanoda_help"
 
       - name: Build proofs & UpWireE2eContract, run up-lean-check, Nanoda, paranoid & comparator checks
         shell: bash
@@ -198,9 +235,9 @@ jobs:
 
           sysroot="$(cd repo/proofs && lean --print-prefix)"
           leanexport="${sysroot}/bin/leanexport"
-          nanoda_bin="${sysroot}/bin/nanoda_bin"
+          nanoda_bin="$HOME/.local/share/nanoda-0.4.33/nanoda_bin"
           if [ ! -x "$leanexport" ] || [ ! -x "$nanoda_bin" ]; then
-            echo "::error::Missing leanexport or nanoda_bin in ${sysroot}/bin"
+            echo "::error::Missing leanexport or nanoda_bin"
             exit 1
           fi
 
@@ -213,7 +250,7 @@ jobs:
           export_lean_path="${spec_dir}/.lake/build/lib/lean:${proj_lean_path}"
 
           export_ndjson="$tmp/export.ndjson"
-          LEAN_PATH="$export_lean_path" "$leanexport" "${mod_roots[@]}" -- "${decl_roots[@]}" >"$export_ndjson"
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" "${mod_roots[@]}" -- "${decl_roots[@]}" >"$export_ndjson"
 
           cat <<'EOF' >"$tmp/nanoda.json"
           {
@@ -224,7 +261,8 @@ jobs:
             "string_extension": true,
             "num_threads": 2,
             "stack_size_bytes": 134217728,
-            "print_success_message": false
+            "print_success_message": true,
+            "print_axioms": false
           }
           EOF
           "$nanoda_bin" "$tmp/nanoda.json" <"$export_ndjson"
@@ -255,10 +293,10 @@ jobs:
           )
           mapfile -t comp_thms < <(jq -r '.theorem_names[]' repo/proofs/comparator.json)
           mapfile -t comp_axioms < <(jq -r '.permitted_axioms[]' repo/proofs/comparator.json)
-          LEAN_PATH="$export_lean_path" "$leanexport" UpWireE2eContract -- \
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" UpWireE2eContract -- \
             "${comparator_builtins[@]}" "${comp_axioms[@]}" "${comp_thms[@]}" \
             >"$tmp/comparator-challenge.ndjson"
-          LEAN_PATH="$export_lean_path" "$leanexport" UpWireE2eCoreAllProofs -- \
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" UpWireE2eCoreAllProofs -- \
             "${comparator_builtins[@]}" "${comp_axioms[@]}" "${comp_thms[@]}" \
             >"$tmp/comparator-solution.ndjson"
           (
