@@ -35,7 +35,7 @@ include-archives = true
 unknown-registry = "deny"
 unknown-git = "deny"
 required-git-spec = "rev"
-unused-allowed-source = "allow"
+unused-allowed-source = "deny"
 allow-registry = []
 allow-git = [
   "https://github.com/PLeVasseur/up-rust",
