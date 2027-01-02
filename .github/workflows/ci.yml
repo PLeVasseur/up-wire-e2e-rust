@@ -309,7 +309,7 @@ jobs:
       CARGO_DENY_VERSION: "0.22.3"
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: "never"
-      UP_RUST_PIN: "6a5c267285137e7fe0f20df5e72df25f1c57ce29"
+      UP_RUST_PIN: "bb83306bd2089fb8ff48e148bd70430c6261e800"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -319,7 +319,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: "PLeVasseur/up-rust"
-          ref: "6a5c267285137e7fe0f20df5e72df25f1c57ce29"
+          ref: "bb83306bd2089fb8ff48e148bd70430c6261e800"
           path: up-rust
           persist-credentials: false
 
